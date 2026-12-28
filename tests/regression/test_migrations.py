@@ -7,6 +7,8 @@ import os
 import sqlite3
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 import pytest
@@ -41,14 +43,23 @@ def _db_url(path: Path) -> str:
     return f"{SQLITE_HEADER}{path}"
 
 
+@contextmanager
+def _sqlite_connection(db_path: Path) -> Iterator[sqlite3.Connection]:
+    # sqlite3.Connection's context manager only commits/rolls back; it does
+    # not close the connection (unlike io/file objects).  closing() guarantees
+    # the underlying database handle is released deterministically.
+    with closing(sqlite3.connect(db_path)) as con, con:
+        yield con
+
+
 def _tables(db_path: Path) -> set[str]:
-    with sqlite3.connect(db_path) as con:
+    with _sqlite_connection(db_path) as con:
         rows = con.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
     return {str(row[0]) for row in rows}
 
 
 def _version_rows(db_path: Path) -> list[str]:
-    with sqlite3.connect(db_path) as con:
+    with _sqlite_connection(db_path) as con:
         rows = con.execute("SELECT version_num FROM alembic_version").fetchall()
     return [str(row[0]) for row in rows]
 
@@ -90,7 +101,7 @@ def _create_legacy_database(db_path: Path) -> None:
         Base.metadata.create_all(engine)
     finally:
         engine.dispose()
-    with sqlite3.connect(db_path) as con:
+    with _sqlite_connection(db_path) as con:
         con.execute(
             "INSERT INTO projects (id, name, root_path, profile_json, created_at, updated_at) "
             "VALUES ('legacy-project', 'legacy', '/virtual/legacy', '{}', "
@@ -173,7 +184,7 @@ def test_legacy_exact_schema_is_stamped_without_touching_data(tmp_path: Path) ->
 
     assert _version_rows(db_path) == [INITIAL_REVISION]
     assert _tables(db_path) == EXPECTED_TABLES | {VERSION_TABLE}
-    with sqlite3.connect(db_path) as con:
+    with _sqlite_connection(db_path) as con:
         rows = con.execute("SELECT id, name, root_path FROM projects").fetchall()
     assert rows == [("legacy-project", "legacy", "/virtual/legacy")]
 
@@ -187,7 +198,7 @@ def test_unversioned_partial_schema_is_refused_without_changes(tmp_path: Path) -
         Base.metadata.tables["projects"].create(engine)
     finally:
         engine.dispose()
-    with sqlite3.connect(db_path) as con:
+    with _sqlite_connection(db_path) as con:
         con.execute(
             "INSERT INTO projects (id, name, root_path, profile_json, created_at, updated_at) "
             "VALUES ('keep', 'keep', '/virtual/keep', '{}', "
@@ -206,14 +217,14 @@ def test_unversioned_partial_schema_is_refused_without_changes(tmp_path: Path) -
     assert "refusing to stamp or upgrade" in str(excinfo.value)
     assert _tables(db_path) == {"projects"}
     assert VERSION_TABLE not in _tables(db_path)
-    with sqlite3.connect(db_path) as con:
+    with _sqlite_connection(db_path) as con:
         assert con.execute("SELECT id FROM projects").fetchall() == [("keep",)]
 
 
 def test_unversioned_modified_schema_is_refused_without_changes(tmp_path: Path) -> None:
     db_path = tmp_path / "modified.db"
     _create_legacy_database(db_path)
-    with sqlite3.connect(db_path) as con:
+    with _sqlite_connection(db_path) as con:
         con.execute("ALTER TABLE projects ADD COLUMN surprise TEXT")
         con.execute("UPDATE projects SET surprise = 'keepme'")
         con.commit()
@@ -227,7 +238,7 @@ def test_unversioned_modified_schema_is_refused_without_changes(tmp_path: Path) 
 
     assert VERSION_TABLE not in _tables(db_path)
     assert _tables(db_path) == EXPECTED_TABLES
-    with sqlite3.connect(db_path) as con:
+    with _sqlite_connection(db_path) as con:
         assert con.execute("SELECT id, surprise FROM projects").fetchall() == [
             ("legacy-project", "keepme")
         ]
@@ -270,7 +281,7 @@ def test_cli_adopts_exact_legacy_database_and_current_is_readonly(tmp_path: Path
     proc = _run_alembic(tmp_path, "upgrade", "head", database_url=_db_url(exact_path))
     assert proc.returncode == 0, proc.stderr
     assert _version_rows(exact_path) == [INITIAL_REVISION]
-    with sqlite3.connect(exact_path) as con:
+    with _sqlite_connection(exact_path) as con:
         assert con.execute("SELECT id FROM projects").fetchall() == [("legacy-project",)]
 
     unversioned_path = tmp_path / "unversioned-current.db"

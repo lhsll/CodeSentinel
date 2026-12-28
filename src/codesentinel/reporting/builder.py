@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from collections import Counter
 from datetime import UTC, datetime
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any
+
+from sqlalchemy.orm import Session
 
 from codesentinel import __version__
 from codesentinel.core.config import Settings
@@ -33,7 +38,9 @@ _SEVERITY_TITLES = {
 
 
 def _iso(value: datetime | None) -> str | None:
-    return value.isoformat() if value is not None else None
+    if value is None:
+        return None
+    return (value if value.tzinfo else value.replace(tzinfo=UTC)).isoformat()
 
 
 class ReportBuilder:
@@ -49,6 +56,10 @@ class ReportBuilder:
             task = TaskRepository(s).get(task_id)
             if task is None:
                 raise ValueError(f"task not found: {task_id}")
+            previous = ReportRepository(s).get_by_task(task_id)
+            report_id = previous.id if previous else new_id("report")
+            if workflow_notes is None:
+                workflow_notes = (task.summary_json or {}).get("notes", [])
             project = ProjectRepository(s).get(task.project_id)
             execution = WorkflowRepository(s).get_latest_for_task(task_id)
             findings = FindingRepository(s).all_for_task(task_id)
@@ -221,7 +232,7 @@ class ReportBuilder:
         ]
         static = checkpoints.get("static_analysis", {}).get("data", {})
         report: dict[str, Any] = {
-            "report_id": new_id("report"),
+            "report_id": report_id,
             "task_id": task_id,
             "generated_at": datetime.now(UTC).isoformat(),
             "tool": {"name": "CodeSentinel", "version": __version__},
@@ -234,12 +245,16 @@ class ReportBuilder:
                 "current_stage": execution.current_stage if execution is not None else None,
                 "stages": stages,
             },
-            "analyzers": static.get("analyzers", []),
+            "analyzers": static.get("stats", static.get("analyzers", [])),
             "architecture": arch,
             "agents": agent_payloads,
             "findings": finding_payloads,
             "repairs": repairs_payload,
         }
+        clean = redact_obj(report)
+        if not isinstance(clean, dict):
+            raise ValueError("report could not be serialized safely")
+        report = clean
         report["markdown"] = self.render_markdown(report)
         return report
 
@@ -266,7 +281,7 @@ class ReportBuilder:
         lines.append("| Metric | Value |")
         lines.append("| --- | --- |")
         lines.append(f"| Total findings | {s['total_findings']} |")
-        lines.append(f"| Verified findings | {s['verified']} |")
+        lines.append(f"| Evidence matched (not repair verification) | {s['verified']} |")
         lines.append(f"| Model-proposed findings | {s['model_proposed']} |")
         lines.append(f"| Fixed (unverified) | {s['fixed']} |")
         lines.append(f"| Fixed & verified | {s['verified_fixed']} |")
@@ -336,7 +351,7 @@ class ReportBuilder:
             lines.append("")
             for f in by_sev[sev]:
                 loc = f["location"]
-                flag = "verified" if f["verified"] else "needs confirmation"
+                flag = "evidence matched" if f["verified"] else "needs confirmation"
                 lines.append(f"#### `{f['id']}` {f['title']}")
                 lines.append("")
                 lines.append(
@@ -374,6 +389,12 @@ class ReportBuilder:
                         )
                         if r.get("error"):
                             lines.append(f"  - Error: {r['error']}")
+                        for run in r["tests"]:
+                            lines.append(
+                                f"  - {run['kind']}: {run['status']} · passed {run['passed']}, failed {run['failed']}, errors {run['errors']}, skipped {run['skipped']} (exit {run['exit_code']})"
+                            )
+                        if (r.get("review") or {}).get("verdict"):
+                            lines.append(f"  - Independent review: {r['review']['verdict']}")
                         for p in r["patches"]:
                             lines.append("")
                             lines.append("```diff")
@@ -419,38 +440,64 @@ class ReportBuilder:
         self, task_id: str, *, workflow_notes: list[str] | None = None, degraded: bool = False
     ) -> tuple[str, dict[str, str], dict[str, Any]]:
         report = self.collect(task_id, workflow_notes=workflow_notes, degraded=degraded)
-        report_id = report["report_id"]
-        markdown = report.pop("markdown")
-        reports_dir = self.settings.resolved_data_dir() / "reports"
-        reports_dir.mkdir(parents=True, exist_ok=True)
-        md_path = reports_dir / f"{task_id}.md"
-        json_path = reports_dir / f"{task_id}.json"
-        import json as _json
+        with self.db.session() as session:
+            self.persist(session, report)
+        return report["report_id"], self.paths(task_id), dict(report["summary"])
 
-        md_path.write_text(markdown, encoding="utf-8")
-        json_path.write_text(
-            _json.dumps(report, indent=2, ensure_ascii=False, default=str), encoding="utf-8"
-        )
-        with self.db.session() as s:
-            existing = ReportRepository(s).get_by_task(task_id)
-            if existing is not None:
-                existing.format = "json"
-                existing.path = str(json_path)
-                existing.content_json = report
-                existing.markdown = markdown
-                report_id = existing.id
-            else:
-                row = AuditReport(
-                    id=report_id,
+    def paths(self, task_id: str) -> dict[str, str]:
+        folder = self.settings.resolved_data_dir() / "reports"
+        folder.mkdir(parents=True, exist_ok=True)
+        return {"markdown": str(folder / f"{task_id}.md"), "json": str(folder / f"{task_id}.json")}
+
+    @staticmethod
+    def _write(path: Path, data: str) -> None:
+        with NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False) as tmp:
+            staged = Path(tmp.name)
+            try:
+                tmp.write(data)
+                tmp.close()
+                staged.replace(path)
+            finally:
+                staged.unlink(missing_ok=True)
+
+    def persist(self, session: Session, snapshot: dict[str, Any]) -> None:
+        """Store the SQL snapshot in the caller's transaction. File exports are caches."""
+        report = dict(snapshot)
+        report.pop("markdown", None)
+        task_id = report["task_id"]
+        paths = self.paths(task_id)
+        existing = ReportRepository(session).get_by_task(task_id)
+        if existing is not None and existing.id != report["report_id"]:
+            raise ValueError("report changed during collection")
+        clean = redact_obj(report)
+        if not isinstance(clean, dict):
+            raise ValueError("invalid report structure")
+        report = clean
+        markdown = self.render_markdown(report)
+        if existing is not None:
+            existing.format = "json"
+            existing.path = paths["json"]
+            existing.content_json = report
+            existing.markdown = markdown
+        else:
+            ReportRepository(session).add(
+                AuditReport(
+                    id=report["report_id"],
                     task_id=task_id,
                     format="json",
-                    path=str(json_path),
+                    path=paths["json"],
                     content_json=report,
                     markdown=markdown,
                 )
-                ReportRepository(s).add(row)
-        summary = dict(report["summary"])
-        return report_id, {"markdown": str(md_path), "json": str(json_path)}, summary
+            )
+        task = TaskRepository(session).get(task_id)
+        if task is not None and task.status == "completed":
+            task.summary_json = report["summary"]
+        session.flush()
+        self._write(Path(paths["markdown"]), markdown)
+        self._write(
+            Path(paths["json"]), json.dumps(report, indent=2, ensure_ascii=False, default=str)
+        )
 
     def get_report(self, report_id: str) -> dict[str, Any] | None:
         with self.db.session() as s:

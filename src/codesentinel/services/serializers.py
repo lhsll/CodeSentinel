@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from codesentinel.core.redaction import redact, redact_obj
@@ -22,7 +22,9 @@ from codesentinel.storage.models import (
 
 
 def _iso(value: datetime | None) -> str | None:
-    return value.isoformat() if value is not None else None
+    if value is None:
+        return None
+    return (value if value.tzinfo else value.replace(tzinfo=UTC)).isoformat()
 
 
 def project_to_dict(project: Project, *, audit_count: int | None = None) -> dict[str, Any]:
@@ -41,6 +43,10 @@ def project_to_dict(project: Project, *, audit_count: int | None = None) -> dict
         "total_lines": profile.get("total_lines"),
         "entry_points": profile.get("entry_points", []),
         "manifests": [m.get("path") for m in profile.get("manifests", [])],
+        "dependency_counts": {
+            m["path"]: len(m.get("dependencies", [])) + len(m.get("dev_dependencies", []))
+            for m in profile.get("manifests", [])
+        },
         "git": profile.get("git", {}),
         "created_at": _iso(project.created_at),
         "updated_at": _iso(project.updated_at),

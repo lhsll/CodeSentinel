@@ -205,13 +205,6 @@ class WorkflowEngine:
                     steps[idx + 1 : idx + 1] = self._repair_round_steps(round_no + 1)
             idx += 1
 
-        with container.db.session() as s:
-            execution = WorkflowRepository(s).get(execution_id)
-            if execution is not None:
-                execution.status = "completed"
-                execution.error = None
-                execution.current_stage = Stage.FINAL_REPORTING.value
-                execution.degraded = ctx.degraded
         return execution_id
 
     async def resume(self, task_id: str) -> str:
@@ -266,6 +259,8 @@ class WorkflowEngine:
         if saved_plan:
             try:
                 ctx.plan = PlanOutput.model_validate(saved_plan)
+                if ctx.plan.degraded:
+                    ctx.notes.extend(ctx.plan.notes)
             except Exception as exc:
                 log.warning("ignoring invalid plan checkpoint: %s", exc)
         saved_ai = (
@@ -345,22 +340,46 @@ class WorkflowEngine:
             "data": res.data,
             "updated_at": finished_at.isoformat(),
         }
-        with ctx.db.session() as s:
-            execution = WorkflowRepository(s).get(ctx.execution_id)
-            if execution is not None:
-                states = dict(execution.stage_states or {})
-                states[key] = state
-                execution.stage_states = states
+        terminal = stage is Stage.FINAL_REPORTING and res.ok
+        try:
+            with ctx.db.session() as s:
+                execution = WorkflowRepository(s).get(ctx.execution_id)
+                if execution is None:
+                    raise StorageError("workflow disappeared at checkpoint")
+                execution.stage_states = {**(execution.stage_states or {}), key: state}
                 if res.ok:
-                    cps = dict(execution.checkpoints or {})
-                    cps[key] = checkpoint
-                    execution.checkpoints = cps
+                    execution.checkpoints = {**(execution.checkpoints or {}), key: checkpoint}
                 execution.current_stage = key
-                execution.status = "running"
+                execution.status = "completed" if terminal else "running"
                 execution.degraded = bool(ctx.degraded or execution.degraded)
-                if not res.ok:
-                    execution.error = redact(res.error or "")[:1000]
+                execution.error = None if res.ok else redact(res.error or "")[:1000]
                 execution.updated_at = finished_at
+                if terminal:
+                    snapshot = ctx.pending_report
+                    task = TaskRepository(s).get(ctx.task_id)
+                    if not snapshot or not task:
+                        raise StorageError("missing final report context")
+                    task.status = "completed"
+                    task.finished_at = finished_at
+                    task.error = None
+                    snapshot["task"].update(
+                        status=task.status, finished_at=finished_at.isoformat(), error=None
+                    )
+                    workflow = snapshot["workflow"]
+                    workflow.update(status=execution.status, current_stage=key)
+                    workflow["stages"] = [
+                        {**state, "key": key} if row["key"] == key else row
+                        for row in workflow["stages"]
+                    ]
+                    ctx.container.report_builder.persist(s, snapshot)
+        except Exception as exc:
+            if not terminal:
+                raise
+            reason = f"final report persistence failed ({type(exc).__name__})"
+            log.warning("%s", reason)
+            res = StageResult(status=StageStatus.RECOVERABLE, error=reason, recoverable=True)
+            state.update(status=res.status.value, error=reason, summary={})
+            self._persist_state(ctx, key, state)
         ctx.stage_states[key] = state
         if res.ok:
             ctx.checkpoints[key] = checkpoint
@@ -375,6 +394,10 @@ class WorkflowEngine:
                 "summary": _trim(res.summary, 1500),
             },
         )
+        if terminal and res.ok:
+            ctx.emit(EventType.REPORT_GENERATED, {**res.data, "task_id": ctx.task_id})
+            ctx.emit(EventType.TASK_STATUS, {"task_id": ctx.task_id, "status": "completed"})
+        ctx.pending_report = None
         return res
 
     def _persist_state(self, ctx: WorkflowContext, key: str, state: dict[str, Any]) -> None:

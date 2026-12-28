@@ -743,6 +743,10 @@ def _b019(tree: ast.Module, sf: SourceFile, text: str, ctx: RuleContext) -> list
 
 # ---- CS-B022 assert for runtime validation --------------------------------
 def _b022(tree: ast.Module, sf: SourceFile, text: str, ctx: RuleContext) -> list[RuleHit]:
+    from codesentinel.discovery.structure import is_test_path
+
+    if is_test_path(sf.rel_path):
+        return []
     hits: list[RuleHit] = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Assert):

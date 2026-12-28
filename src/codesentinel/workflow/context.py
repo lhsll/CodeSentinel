@@ -50,6 +50,7 @@ class WorkflowContext:
     degraded: bool = False
     notes: list[str] = field(default_factory=list)
     report_id: str | None = None
+    pending_report: dict[str, Any] | None = None
     max_repair_rounds: int = 3
     checkpoints: dict[str, Any] = field(default_factory=dict)
     stage_states: dict[str, Any] = field(default_factory=dict)

@@ -164,7 +164,9 @@ class ProviderRouter:
                     messages=messages,
                     system=system,
                     temperature=cfg.temperature if temperature is None else temperature,
-                    max_tokens=cfg.max_tokens if max_tokens is None else max_tokens,
+                    max_tokens=cfg.max_tokens
+                    if max_tokens is None
+                    else min(max_tokens, cfg.max_tokens),
                     timeout_s=cfg.timeout_s,
                     json_mode=json_mode,
                     metadata=metadata or {},

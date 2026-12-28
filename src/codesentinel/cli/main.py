@@ -398,9 +398,10 @@ def run_tests_command(
         result = asyncio.run(c.container().audits.run_tests(task_id))
     except CodeSentinelError as exc:
         raise _fail(exc) from exc
+    failed = result["status"] not in ("passed", "no_tests")
     if c.json_output:
         render.echo_json(result)
-        return
+        raise typer.Exit(code=int(failed))
     render.kv_panel(
         "Test run",
         [
@@ -417,7 +418,7 @@ def run_tests_command(
     )
     if result.get("excerpt"):
         render.console.print(result["excerpt"][-2000:])
-    if result["status"] not in ("passed", "no_tests"):
+    if failed:
         raise typer.Exit(code=1)
 
 
@@ -437,7 +438,7 @@ def report_command(
         report = c.container().reports.ensure_for_task(task_id)
     except CodeSentinelError as exc:
         raise _fail(exc) from exc
-    if fmt in ("json",):
+    if fmt == "json" or (c.json_output and not output):
         content = json.dumps(report["content"], indent=2, ensure_ascii=False, default=str)
     else:
         content = report.get("markdown") or ""

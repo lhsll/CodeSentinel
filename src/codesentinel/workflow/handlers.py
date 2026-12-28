@@ -6,7 +6,6 @@ from typing import Any
 
 from codesentinel.agents.orchestrator import OrchestratorAgent
 from codesentinel.core.enums import (
-    EventType,
     FindingStatus,
     Stage,
     StageStatus,
@@ -15,12 +14,11 @@ from codesentinel.repair.policy import eligible
 from codesentinel.repair.strategies import supports_autofix
 from codesentinel.storage.repositories import (
     FindingRepository,
-    TaskRepository,
 )
 from codesentinel.workflow.evidence_steps import EvidenceSteps
 from codesentinel.workflow.execution_steps import ExecutionSteps
 from codesentinel.workflow.review_steps import ReviewSteps
-from codesentinel.workflow.stage_base import StageResult, _now, _round_of
+from codesentinel.workflow.stage_base import StageResult, _round_of
 
 __all__ = ["StageHandlers", "StageResult", "_round_of"]
 
@@ -84,28 +82,13 @@ class StageHandlers(EvidenceSteps, ExecutionSteps, ReviewSteps):
         return StageResult(status=StageStatus.SUCCEEDED, summary=summary, data={"items": items})
 
     async def _stage_final_reporting(self, key: str) -> StageResult:
-        from codesentinel.reporting.builder import ReportBuilder
-
         ctx = self.ctx
-        builder = ReportBuilder(ctx.db, ctx.settings)
-        report_id, paths, summary = builder.build_and_save(
-            ctx.task_id, workflow_notes=ctx.notes, degraded=ctx.degraded
-        )
-        ctx.report_id = report_id
-        with ctx.db.session() as s:
-            task = TaskRepository(s).get(ctx.task_id)
-            if task is not None:
-                task.status = "completed"
-                task.finished_at = _now()
-                task.summary_json = summary
-                task.error = None
-        ctx.emit(
-            EventType.REPORT_GENERATED,
-            {"report_id": report_id, "task_id": ctx.task_id, "paths": paths},
-        )
-        ctx.emit(EventType.TASK_STATUS, {"task_id": ctx.task_id, "status": "completed"})
+        builder = ctx.container.report_builder
+        snapshot = builder.collect(ctx.task_id, workflow_notes=ctx.notes, degraded=ctx.degraded)
+        paths = builder.paths(ctx.task_id)
+        ctx.pending_report = snapshot
+        ctx.report_id = snapshot["report_id"]
+        details = {"report_id": ctx.report_id, "paths": paths}
         return StageResult(
-            status=StageStatus.SUCCEEDED,
-            summary={"report_id": report_id, "paths": paths, **summary},
-            data={"report_id": report_id, "paths": paths},
+            status=StageStatus.SUCCEEDED, summary={**details, **snapshot["summary"]}, data=details
         )
