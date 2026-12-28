@@ -1,0 +1,122 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "codesentinel"
+version = "0.1.0"
+description = "CodeSentinel — Autonomous AI Code Auditor & Repair Engine"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.12"
+authors = [{ name = "CodeSentinel Contributors" }]
+keywords = ["audit", "static-analysis", "ai-agents", "auto-repair"]
+classifiers = [
+  "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Operating System :: OS Independent",
+  "Topic :: Software Development :: Quality Assurance",
+]
+dependencies = [
+  "fastapi>=0.115,<1",
+  "uvicorn[standard]>=0.30,<1",
+  "pydantic>=2.7,<3",
+  "pydantic-settings>=2.3,<3",
+  "sqlalchemy>=2.0.30,<3",
+  "alembic>=1.13,<2",
+  "httpx>=0.27,<1",
+  "typer>=0.12,<1",
+  "rich>=13.7,<15",
+  "pyyaml>=6.0,<7",
+  "pathspec>=0.12,<1",
+  "jinja2>=3.1,<4",
+]
+
+[project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.2,<4"]
+treesitter = [
+  "tree-sitter>=0.23,<0.26",
+  "tree-sitter-python>=0.23",
+  "tree-sitter-javascript>=0.23",
+  "tree-sitter-typescript>=0.23",
+  "tree-sitter-go>=0.23",
+  "tree-sitter-java>=0.23",
+  "tree-sitter-rust>=0.23",
+]
+dev = [
+  "pytest>=8.2,<9",
+  "pytest-asyncio>=0.23,<1",
+  "pytest-cov>=5,<7",
+  "ruff>=0.6,<1",
+  "mypy>=1.11,<2",
+  "types-PyYAML>=6.0",
+]
+
+[project.scripts]
+codesentinel = "codesentinel.cli.main:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/codesentinel"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+asyncio_mode = "auto"
+markers = [
+  "slow: long-running tests",
+  "e2e: end-to-end tests",
+  "fault: fault-injection tests",
+  "security: security regression tests",
+]
+filterwarnings = ["error::DeprecationWarning:codesentinel.*"]
+
+[tool.coverage.run]
+source = ["codesentinel"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_lines = ["pragma: no cover", "if TYPE_CHECKING:", "raise NotImplementedError"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "C4", "SIM", "ASYNC", "S", "RUF", "PT"]
+ignore = ["E501", "S101", "B008", "RUF012", "SIM108", "PT011"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106", "S603", "S607", "SIM117", "PT012", "S311"]
+"src/codesentinel/sandbox/**" = ["S603", "S607"]
+"src/codesentinel/repair/**" = ["S603", "S607", "S108", "ASYNC240"]
+"src/codesentinel/testing/**" = ["S603", "S607"]
+"src/codesentinel/discovery/**" = ["S603", "S607"]
+"src/codesentinel/analyzers/*_adapter.py" = ["S603", "S607"]
+"src/codesentinel/workflow/**" = ["ASYNC240"]
+"src/codesentinel/storage/repositories.py" = ["UP006", "UP035"]
+"src/codesentinel/services/audit_service.py" = ["UP006", "UP035"]
+"src/codesentinel/services/finding_service.py" = ["UP006", "UP035"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["codesentinel"]
+
+[tool.mypy]
+python_version = "3.12"
+mypy_path = "src"
+packages = ["codesentinel"]
+strict = false
+warn_unused_ignores = true
+warn_redundant_casts = true
+disallow_untyped_defs = false
+check_untyped_defs = true
+no_implicit_optional = true
+ignore_missing_imports = true
+exclude = ["alembic/"]
+
+[[tool.mypy.overrides]]
+module = ["tests.*"]
+ignore_errors = true
