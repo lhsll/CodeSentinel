@@ -14,8 +14,8 @@
 
 - [ ] Independently inspect the actual source and distribution, license notices, example data and externally visible artifacts. No outstanding-blocker attestation has been obtained. / 代码、发布物、依赖许可证及运行权限仍需独立复核。
 - [ ] Verify opt-in direct-provider inference and model-assisted repairs on intended endpoints. A separately authorized quality-agent call via a temporary transport succeeded after an earlier HTTP 429 on a different route. See [local evidence](PROGRESS.md); neither this single role nor HTTP fixtures satisfy the full gate. / 临时通道单角色真实推理已通过；其余正式链路仍待独立验收。
-- [ ] Run PostgreSQL 16 fresh migration, application, reopen, recovery and upgrade tests on the actual candidate. Isolated migration work is not full production acceptance. / 正式后端数据库流程未验收。
-- [ ] Real Linux Docker build/Compose health and rootless Podman run including cleanup, isolation, quota, timeout and rejection checks. Test output from trusted projects does not prove isolation. / 真实容器启动与隔离尚未验收。
+- [ ] Require PostgreSQL 16 fresh migration, application, reopen, recovery and upgrade tests on the release candidate. The `postgres` CI job checks fresh setup, a completed audit and persisted results after reopen, not production recovery or version upgrades. / CI 的全新库验证不等同于生产数据库恢复和升级验收。
+- [ ] Require real Linux Docker build/Compose health and rootless Podman runs including cleanup, isolation, quota, timeout and rejection checks. [Hosted smoke on `7f041da`](https://github.com/lhsll/CodeSentinel/actions/runs/52296314744/job/161731882385) passed for the image, loopback console, isolated sample and rejection path. It does not prove resource enforcement under pressure. / 镜像、控制台及无网络沙箱样例已实测，资源耗尽、超时与回收仍需专项验证。
 - [ ] All jobs on a hosted clean runner at the release revision. Verify the exact SHA in [GitHub Actions](https://github.com/lhsll/CodeSentinel/actions/workflows/ci.yml). / 以待发布提交的云端运行记录为准；公开源码不等于正式发版。
 - [ ] Confirm distribution ownership, dependency provenance and package availability, approve a signed release and document rollback. / 确认仓库与包名归属，单独审批推送、标签与分发。不要覆盖旧版本。
 
