@@ -76,7 +76,10 @@ def _p001_string_concat_loop(
                             isinstance(sub, ast.Assign)
                             and any(isinstance(t, ast.Name) and t.id == target for t in sub.targets)
                             and isinstance(sub.value, (ast.Constant, ast.JoinedStr))
-                            and (not isinstance(sub.value, ast.Constant) or isinstance(sub.value.value, str))
+                            and (
+                                not isinstance(sub.value, ast.Constant)
+                                or isinstance(sub.value.value, str)
+                            )
                         ):
                             is_text = True
                     break

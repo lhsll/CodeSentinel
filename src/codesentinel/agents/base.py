@@ -178,6 +178,7 @@ class BaseAgent(ABC):
             info.degraded = True
             info.error = "no model provider configured"
             return None, info
+        prompt = redact(prompt)
         if len(prompt) > MAX_PROMPT_CHARS:
             prompt = prompt[:MAX_PROMPT_CHARS] + "\n... [prompt truncated]"
         try:
@@ -218,7 +219,7 @@ class BaseAgent(ABC):
                 self.spec.model_role,
                 messages=[
                     ChatMessage(role="user", content=prompt),
-                    ChatMessage(role="assistant", content=resp.text[:4000]),
+                    ChatMessage(role="assistant", content=redact(resp.text)[:4000]),
                     ChatMessage(role="user", content=repair_prompt),
                 ],
                 system=self.spec.system_prompt,

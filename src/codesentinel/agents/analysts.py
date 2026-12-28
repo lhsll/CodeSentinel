@@ -394,7 +394,7 @@ __all__ = [
     "ArchitectureAgent",
     "BugHunterAgent",
     "CodeQualityAgent",
-    "PerformanceAgent",
     "CompatibilityAgent",
+    "PerformanceAgent",
     "validate_model_finding",
 ]

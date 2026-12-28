@@ -4,8 +4,8 @@ from codesentinel.agents.analysts import (
     ArchitectureAgent,
     BugHunterAgent,
     CodeQualityAgent,
-    PerformanceAgent,
     CompatibilityAgent,
+    PerformanceAgent,
 )
 from codesentinel.agents.base import AgentContext, AgentResult, AgentSpec, BaseAgent
 from codesentinel.agents.orchestrator import OrchestratorAgent
@@ -21,10 +21,10 @@ __all__ = [
     "BaseAgent",
     "BugHunterAgent",
     "CodeQualityAgent",
+    "CompatibilityAgent",
     "OrchestratorAgent",
     "PerformanceAgent",
     "RepairAgent",
     "ReviewAgent",
-    "CompatibilityAgent",
     "TestAgent",
 ]

@@ -236,6 +236,7 @@ class Patch(Base):
 
 
 class TestExecution(Base):
+    __test__ = False
     __tablename__ = "test_executions"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)

@@ -6,6 +6,7 @@ import json
 
 import pytest
 
+from codesentinel.agents.schemas import ModelAnalysisResponse
 from codesentinel.core.config import ModelProviderConfig, ModelsSettings
 from codesentinel.core.errors import (
     ProviderError,
@@ -16,11 +17,20 @@ from codesentinel.core.errors import (
 from codesentinel.providers.base import ChatMessage, CompletionRequest
 from codesentinel.providers.router import ProviderRouter, build_provider
 from codesentinel.providers.structured import extract_json, validate_structured
-from codesentinel.agents.schemas import ModelAnalysisResponse
 
 
-def make_cfg(pid: str, provider_type: str, base_url: str, *, api_key: str | None = "test-key-value", model: str = "fake-model", **kw) -> ModelProviderConfig:
-    return ModelProviderConfig(id=pid, type=provider_type, base_url=base_url, api_key=api_key, model=model, **kw)
+def make_cfg(
+    pid: str,
+    provider_type: str,
+    base_url: str,
+    *,
+    api_key: str | None = "test-key-value",
+    model: str = "fake-model",
+    **kw,
+) -> ModelProviderConfig:
+    return ModelProviderConfig(
+        id=pid, type=provider_type, base_url=base_url, api_key=api_key, model=model, **kw
+    )
 
 
 def test_extract_json_handles_fences_and_noise():
@@ -47,11 +57,17 @@ async def test_openai_compatible_provider_roundtrip(fake_llm, provider_type):
     fake_llm.set_json({"summary": "hello", "findings": []})
     provider = build_provider(make_cfg("p1", provider_type, fake_llm.base_url))
     resp = await provider.complete(
-        CompletionRequest(model="fake-model", messages=[ChatMessage("user", "hi")], system="sys", max_tokens=128)
+        CompletionRequest(
+            model="fake-model", messages=[ChatMessage("user", "hi")], system="sys", max_tokens=128
+        )
     )
     assert json.loads(resp.text)["summary"] == "hello"
-    assert resp.provider_id == "p1" and resp.usage.input_tokens == 12 and resp.usage.output_tokens == 8
-    assert resp.usage.total == 20 and resp.finish_reason == "stop" and resp.latency_ms >= 0
+    assert resp.provider_id == "p1"
+    assert resp.usage.input_tokens == 12
+    assert resp.usage.output_tokens == 8
+    assert resp.usage.total == 20
+    assert resp.finish_reason == "stop"
+    assert resp.latency_ms >= 0
     body = fake_llm.requests_to("/chat/completions")[-1]["body"]
     assert body["messages"][0] == {"role": "system", "content": "sys"}
     assert body["response_format"] == {"type": "json_object"}
@@ -70,7 +86,9 @@ async def test_openai_provider_retries_without_response_format_on_400(fake_llm):
     fake_llm.content_fn = responder
     fake_llm.status_override = [400]
     provider = build_provider(make_cfg("p1", "openai", fake_llm.base_url))
-    resp = await provider.complete(CompletionRequest(model="m", messages=[ChatMessage("user", "x")], json_mode=True))
+    resp = await provider.complete(
+        CompletionRequest(model="m", messages=[ChatMessage("user", "x")], json_mode=True)
+    )
     assert json.loads(resp.text) == {"ok": True}
     calls = fake_llm.requests_to("/chat/completions")
     assert len(calls) == 2
@@ -80,21 +98,28 @@ async def test_openai_provider_retries_without_response_format_on_400(fake_llm):
 async def test_anthropic_provider_roundtrip(fake_llm):
     fake_llm.set_json({"summary": "anthropic", "findings": []})
     provider = build_provider(make_cfg("ant", "anthropic", fake_llm.root_url))
-    resp = await provider.complete(CompletionRequest(model="claude-fake", messages=[ChatMessage("user", "hi")], system="sys"))
+    resp = await provider.complete(
+        CompletionRequest(model="claude-fake", messages=[ChatMessage("user", "hi")], system="sys")
+    )
     assert json.loads(resp.text)["summary"] == "anthropic"
-    assert resp.usage.input_tokens == 12 and resp.finish_reason == "end_turn"
+    assert resp.usage.input_tokens == 12
+    assert resp.finish_reason == "end_turn"
     body = fake_llm.requests_to("/messages")[-1]["body"]
-    assert body["system"] == "sys" and body["messages"] == [{"role": "user", "content": "hi"}]
+    assert body["system"] == "sys"
+    assert body["messages"] == [{"role": "user", "content": "hi"}]
     assert (await provider.health()).reachable is True
 
 
 async def test_ollama_provider_roundtrip(fake_llm):
     fake_llm.set_json({"summary": "ollama", "findings": []})
     provider = build_provider(make_cfg("oll", "ollama", fake_llm.root_url, api_key=None))
-    resp = await provider.complete(CompletionRequest(model="llama-fake", messages=[ChatMessage("user", "hi")], system="s"))
+    resp = await provider.complete(
+        CompletionRequest(model="llama-fake", messages=[ChatMessage("user", "hi")], system="s")
+    )
     assert json.loads(resp.text)["summary"] == "ollama"
     body = fake_llm.requests_to("/api/chat")[-1]["body"]
-    assert body["stream"] is False and body["format"] == "json"
+    assert body["stream"] is False
+    assert body["format"] == "json"
     assert (await provider.health()).reachable is True
 
 
@@ -115,7 +140,9 @@ async def test_provider_error_mapping(fake_llm):
 
     fake_llm.status_override = [400]
     with pytest.raises(ProviderError):
-        await provider.complete(CompletionRequest(model="m", messages=[ChatMessage("user", "x")], json_mode=False))
+        await provider.complete(
+            CompletionRequest(model="m", messages=[ChatMessage("user", "x")], json_mode=False)
+        )
 
 
 async def test_provider_timeout_maps_to_provider_timeout():
@@ -126,10 +153,14 @@ async def test_provider_timeout_maps_to_provider_timeout():
 
     server = await asyncio.start_server(slow, "127.0.0.1", 0)
     port = server.sockets[0].getsockname()[1]
-    provider = build_provider(make_cfg("slow", "openai", f"http://127.0.0.1:{port}/v1", timeout_s=0.3))
+    provider = build_provider(
+        make_cfg("slow", "openai", f"http://127.0.0.1:{port}/v1", timeout_s=0.3)
+    )
     try:
         with pytest.raises(ProviderTimeout):
-            await provider.complete(CompletionRequest(model="m", messages=[ChatMessage("user", "x")], timeout_s=0.3))
+            await provider.complete(
+                CompletionRequest(model="m", messages=[ChatMessage("user", "x")], timeout_s=0.3)
+            )
     finally:
         server.close()
         await server.wait_closed()
@@ -138,11 +169,14 @@ async def test_provider_timeout_maps_to_provider_timeout():
 async def test_router_retries_transient_failures(fake_llm):
     fake_llm.set_json({"summary": "recovered", "findings": []})
     fake_llm.fail_times = 1
-    settings = ModelsSettings(providers=[make_cfg("p1", "openai", fake_llm.base_url, max_retries=2, timeout_s=5)])
+    settings = ModelsSettings(
+        providers=[make_cfg("p1", "openai", fake_llm.base_url, max_retries=2, timeout_s=5)]
+    )
     router = ProviderRouter(settings)
     routed = await router.complete("default", messages=[ChatMessage("user", "hi")])
     assert json.loads(routed.response.text)["summary"] == "recovered"
-    assert routed.attempts == 2 and routed.fallback_used is False
+    assert routed.attempts == 2
+    assert routed.fallback_used is False
 
 
 async def test_router_falls_back_to_second_provider(fake_llm):
@@ -182,13 +216,20 @@ def test_router_skips_unconfigured_and_disabled_providers():
     settings = ModelsSettings(
         providers=[
             ModelProviderConfig(id="nokey", type="openai", model="m", api_key=None),
-            ModelProviderConfig(id="disabled", type="openai", model="m", api_key="k", enabled=False),
-            ModelProviderConfig(id="local", type="openai_compatible", base_url="http://127.0.0.1:9/v1", model="m"),
+            ModelProviderConfig(
+                id="disabled", type="openai", model="m", api_key="k", enabled=False
+            ),
+            ModelProviderConfig(
+                id="local", type="openai_compatible", base_url="http://127.0.0.1:9/v1", model="m"
+            ),
         ]
     )
     router = ProviderRouter(settings)
     assert router.available_ids == ["local"]
-    assert router.status()["skipped"] == {"nokey": "api_key not configured", "disabled": "disabled in configuration"}
+    assert router.status()["skipped"] == {
+        "nokey": "api_key not configured",
+        "disabled": "disabled in configuration",
+    }
     assert router.has_providers() is True
     empty = ProviderRouter(ModelsSettings(providers=[]))
     assert empty.has_providers() is False

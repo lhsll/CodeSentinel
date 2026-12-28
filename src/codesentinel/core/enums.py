@@ -150,6 +150,7 @@ class RepairStatus(StrEnum):
     APPLIED = "applied"
     EXECUTED = "executed"
     TESTS_PASSED = "tests_passed"
+    TESTS_SKIPPED = "tests_skipped"
     REVIEWED = "reviewed"
     SUCCEEDED = "succeeded"
     FAILED = "failed"

@@ -144,6 +144,7 @@ class RepairOutput(BaseModel):
 
 
 class TestInput(BaseModel):
+    __test__ = False
     workdir: str
     command: list[str]
     timeout_s: float = 300.0

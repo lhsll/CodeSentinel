@@ -6,12 +6,11 @@ from pathlib import Path
 
 import pytest
 
+from codesentinel.analyzers.base import ScanContext
 from codesentinel.analyzers.engine import load_rule_packs
 from codesentinel.analyzers.rule_engine import RulePackAdapter
 from codesentinel.core.config import AuditSettings
 from codesentinel.discovery import ProjectDetector
-from codesentinel.scanner.walker import walk_project
-from codesentinel.analyzers.base import ScanContext
 
 
 def run_packs(root: Path, *, disabled: list[str] | None = None, packs: dict | None = None):
@@ -39,8 +38,14 @@ PYTHON_CASES = [
     ("CS-B003", "def f(x):\n    if x == None:\n        return True\n    return False\n"),
     ("CS-B004", "def f():\n    return 1\n    x = 2\n"),
     ("CS-B005", "def f(p):\n    handle = open(p)\n    data = handle.read()\n    return data\n"),
-    ("CS-B006", "def f():\n    fs = []\n    for i in range(3):\n        fs.append(lambda: i)\n    return fs\n"),
-    ("CS-B007", "def f():\n    try:\n        return 1\n    except Exception:\n        return 2\n    except ValueError:\n        return 3\n"),
+    (
+        "CS-B006",
+        "def f():\n    fs = []\n    for i in range(3):\n        fs.append(lambda: i)\n    return fs\n",
+    ),
+    (
+        "CS-B007",
+        "def f():\n    try:\n        return 1\n    except Exception:\n        return 2\n    except ValueError:\n        return 3\n",
+    ),
     ("CS-B008", "def f():\n    try:\n        return 1\n    finally:\n        return 2\n"),
     ("CS-B009", "def f():\n    return {'a': 1, 'a': 2}\n"),
     ("CS-B010", "def f(x):\n    if x == 1 or 2:\n        return True\n    return False\n"),
@@ -52,16 +57,30 @@ PYTHON_CASES = [
     ("CS-B016", "def f():\n    return 1\n\n\ndef f():\n    return 2\n"),
     ("CS-B019", "def f(x):\n    if x == 0.1:\n        return True\n    return False\n"),
     ("CS-B022", "def f(x):\n    assert x > 0\n    return x\n"),
-    ("CS-P001", "def f(parts):\n    out = ''\n    for p in parts:\n        out += p\n    return out\n"),
+    (
+        "CS-P001",
+        "def f(parts):\n    out = ''\n    for p in parts:\n        out += p\n    return out\n",
+    ),
     ("CS-P002", "def f(items):\n    for i in range(len(items)):\n        print(items[i])\n"),
     ("CS-P003", "import time\n\n\nasync def f():\n    time.sleep(1)\n"),
-    ("CS-P004", "def f(cur, rows):\n    for r in rows:\n        cur.execute('INSERT INTO t VALUES (1)')\n"),
+    (
+        "CS-P004",
+        "def f(cur, rows):\n    for r in rows:\n        cur.execute('INSERT INTO t VALUES (1)')\n",
+    ),
     ("CS-P005", "import re\n\n\ndef f(items):\n    for item in items:\n        re.compile('a')\n"),
     ("CS-Q001", "import os\nimport json\n\n\ndef f():\n    return json.dumps({})\n"),
     ("CS-Q002", "def f(list):\n    return list\n"),
-    ("CS-Q003", "def f(a, b, c, d, e, f, g, h):\n    if a:\n        x = 1\n    elif b:\n        x = 2\n    elif c:\n        x = 3\n    elif d:\n        x = 4\n    elif e:\n        x = 5\n    elif f:\n        x = 6\n    elif g:\n        x = 7\n    elif h:\n        x = 8\n    else:\n        x = 9\n    if a and b and c and d:\n        x += 1\n    if a or b:\n        x += 1\n    for i in range(3):\n        if i:\n            x += 1\n    return x\n"),
+    (
+        "CS-Q003",
+        "def f(a, b, c, d, e, f, g, h):\n    if a:\n        x = 1\n    elif b:\n        x = 2\n    elif c:\n        x = 3\n    elif d:\n        x = 4\n    elif e:\n        x = 5\n    elif f:\n        x = 6\n    elif g:\n        x = 7\n    elif h:\n        x = 8\n    else:\n        x = 9\n    if a and b and c and d:\n        x += 1\n    if a or b:\n        x += 1\n    for i in range(3):\n        if i:\n            x += 1\n    return x\n",
+    ),
     ("CS-Q004", "def f():\n" + "".join(f"    x{i} = {i}\n" for i in range(85)) + "    return x0\n"),
-    ("CS-Q005", "def public_helper(value):\n" + "".join(f"    value = value + {i}\n" for i in range(15)) + "    return value\n"),
+    (
+        "CS-Q005",
+        "def public_helper(value):\n"
+        + "".join(f"    value = value + {i}\n" for i in range(15))
+        + "    return value\n",
+    ),
     ("CS-Q007", "def f(p):\n    with open(p) as fh:\n        return fh.read()\n"),
     ("CS-Q006", "def f():\n    # TODO: handle this later\n    return 1\n"),
 ]
@@ -75,7 +94,8 @@ def test_python_rule_detects_positive_case(tmp_path: Path, rule_id: str, code: s
     finding = next(f for f in findings if f.rule_id == rule_id)
     assert finding.location.path == "sample.py"
     assert finding.location.line >= 1
-    assert finding.message and finding.root_cause
+    assert finding.message
+    assert finding.root_cause
     assert finding.snippet is not None
     assert finding.evidence
 
@@ -91,7 +111,9 @@ PATTERN_CASES = [
 
 
 @pytest.mark.parametrize(("rule_id", "rel_path", "content"), PATTERN_CASES)
-def test_pattern_rule_detects_positive_case(tmp_path: Path, rule_id: str, rel_path: str, content: str):
+def test_pattern_rule_detects_positive_case(
+    tmp_path: Path, rule_id: str, rel_path: str, content: str
+):
     findings = run_snippet(tmp_path, {rel_path: content})
     ids = {f.rule_id for f in findings}
     assert rule_id in ids, f"{rule_id} not reported; got {sorted(ids)}"
@@ -124,7 +146,9 @@ def test_rule_catalog_metadata_is_consistent():
             assert meta.id.startswith("CS-"), meta.id
             assert meta.id not in seen, f"duplicate rule id {meta.id}"
             seen.add(meta.id)
-            assert meta.title and meta.description and meta.remediation
+            assert meta.title
+            assert meta.description
+            assert meta.remediation
             assert 0.0 < meta.confidence <= 1.0
             assert meta.languages
     assert len(seen) >= 50

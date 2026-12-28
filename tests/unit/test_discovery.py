@@ -27,7 +27,8 @@ def test_detect_language_by_extension_filename_and_shebang():
     assert detect_language("script", "#!/usr/bin/env python3\nprint(1)") is Language.PYTHON
     assert detect_language("tool", "#!/bin/bash\necho hi") is Language.SHELL
     assert detect_language("notes.unknown") is Language.OTHER
-    assert is_code_language(Language.PYTHON) and not is_code_language(Language.MARKDOWN)
+    assert is_code_language(Language.PYTHON)
+    assert not is_code_language(Language.MARKDOWN)
 
 
 def test_is_test_path_patterns():
@@ -65,7 +66,8 @@ def test_walk_project_respects_ignores_limits_and_binary(tmp_path: Path):
     assert inv.get("src/main.py").read_text().startswith("print")
 
     truncated = walk_project(tmp_path, max_files=1, max_file_bytes=2000)
-    assert truncated.truncated and len(truncated.files) == 1
+    assert truncated.truncated
+    assert len(truncated.files) == 1
     assert walk_project(tmp_path / "missing").warnings
 
 
@@ -120,27 +122,41 @@ def test_parse_manifests_edge_cases(tmp_path: Path):
         '[project]\nname = "demo"\nversion = "1.0"\ndependencies = ["fastapi>=0.1"]\n[project.optional-dependencies]\ndev = ["pytest"]\n[project.scripts]\ndemo = "demo:main"\n',
         encoding="utf-8",
     )
-    (tmp_path / "requirements.txt").write_text("# comment\nrequests==2.31\n-r other.txt\n", encoding="utf-8")
+    (tmp_path / "requirements.txt").write_text(
+        "# comment\nrequests==2.31\n-r other.txt\n", encoding="utf-8"
+    )
     (tmp_path / "package.json").write_text("not json", encoding="utf-8")
-    (tmp_path / "Cargo.toml").write_text('[package]\nname = "rs-demo"\nversion = "0.1.0"\n[dependencies]\nserde = "1"\n', encoding="utf-8")
-    (tmp_path / "go.mod").write_text("module example.com/m\n\ngo 1.22\n\nrequire (\n\tgithub.com/pkg/errors v0.9.1\n)\n", encoding="utf-8")
-    (tmp_path / "pom.xml").write_text("<project><artifactId>java-demo</artifactId><dependencies><dependency><artifactId>junit</artifactId></dependency></dependencies></project>", encoding="utf-8")
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "rs-demo"\nversion = "0.1.0"\n[dependencies]\nserde = "1"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "go.mod").write_text(
+        "module example.com/m\n\ngo 1.22\n\nrequire (\n\tgithub.com/pkg/errors v0.9.1\n)\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "pom.xml").write_text(
+        "<project><artifactId>java-demo</artifactId><dependencies><dependency><artifactId>junit</artifactId></dependency></dependencies></project>",
+        encoding="utf-8",
+    )
     (tmp_path / "Gemfile").write_text("source 'https://rubygems.org'\n", encoding="utf-8")
     (tmp_path / "Makefile").write_text("all:\n\techo hi\n", encoding="utf-8")
     (tmp_path / "Dockerfile").write_text("FROM python:3.12\n", encoding="utf-8")
 
     py = parse_manifest(tmp_path / "pyproject.toml", "pyproject.toml")
-    assert py.name == "demo" and py.extra["console_scripts"] == ["demo"]
+    assert py.name == "demo"
+    assert py.extra["console_scripts"] == ["demo"]
     assert py.test_command is None  # no pytest config or tests dir next to this pyproject
     req = parse_manifest(tmp_path / "requirements.txt", "requirements.txt")
     assert req.dependencies == ["requests==2.31"]
     assert parse_manifest(tmp_path / "package.json", "package.json").extra.get("parse_error")
     cargo = parse_manifest(tmp_path / "Cargo.toml", "Cargo.toml")
-    assert cargo.name == "rs-demo" and cargo.dependencies == ["serde1"] or cargo.dependencies
+    assert (cargo.name == "rs-demo" and cargo.dependencies == ["serde1"]) or cargo.dependencies
     gomod = parse_manifest(tmp_path / "go.mod", "go.mod")
-    assert gomod.name == "example.com/m" and "github.com/pkg/errors" in gomod.dependencies
+    assert gomod.name == "example.com/m"
+    assert "github.com/pkg/errors" in gomod.dependencies
     pom = parse_manifest(tmp_path / "pom.xml", "pom.xml")
-    assert pom.name == "java-demo" and "junit" in pom.dependencies
+    assert pom.name == "java-demo"
+    assert "junit" in pom.dependencies
     assert parse_manifest(tmp_path / "Gemfile", "Gemfile").ecosystem == "ruby"
     assert parse_manifest(tmp_path / "Makefile", "Makefile").ecosystem == "make"
     assert parse_manifest(tmp_path / "Dockerfile", "Dockerfile").ecosystem == "docker"
@@ -150,16 +166,22 @@ def test_parse_manifests_edge_cases(tmp_path: Path):
 def test_build_architecture_map_detects_cycles_and_external_packages(tmp_path: Path):
     (tmp_path / "pkg").mkdir()
     (tmp_path / "pkg" / "__init__.py").write_text("", encoding="utf-8")
-    (tmp_path / "pkg" / "a.py").write_text("from pkg.b import helper\nimport requests\n", encoding="utf-8")
+    (tmp_path / "pkg" / "a.py").write_text(
+        "from pkg.b import helper\nimport requests\n", encoding="utf-8"
+    )
     (tmp_path / "pkg" / "b.py").write_text("from .a import thing\nimport os\n", encoding="utf-8")
-    (tmp_path / "pkg" / "c.py").write_text("import json\nfrom pkg.a import thing\n", encoding="utf-8")
+    (tmp_path / "pkg" / "c.py").write_text(
+        "import json\nfrom pkg.a import thing\n", encoding="utf-8"
+    )
     inv = walk_project(tmp_path)
     arch = build_architecture_map(inv, entry_points=["pkg/a.py"])
     ids = {n.id for n in arch.nodes}
     assert {"pkg", "pkg.a", "pkg.b", "pkg.c"} <= ids
-    assert arch.cycles and set(arch.cycles[0].modules) == {"pkg.a", "pkg.b"}
+    assert arch.cycles
+    assert set(arch.cycles[0].modules) == {"pkg.a", "pkg.b"}
     assert "requests" in arch.external_packages
-    assert "os" not in arch.external_packages and "json" not in arch.external_packages
+    assert "os" not in arch.external_packages
+    assert "json" not in arch.external_packages
     assert arch.entry_points == ["pkg/a.py"]
     assert arch.layers
 
@@ -178,4 +200,5 @@ def test_git_info_detects_dirty_repo(git_project):
     assert profile.git.is_repo is True
     assert profile.git.dirty is True
     assert "app.py" in profile.git.modified_files
-    assert profile.git.head_sha and len(profile.git.head_sha) == 40
+    assert profile.git.head_sha
+    assert len(profile.git.head_sha) == 40

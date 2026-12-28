@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 
 
 class TestAgent(BaseAgent):
+    __test__ = False
     spec = AgentSpec(
         name="test",
         role="Test Agent",
@@ -44,6 +45,7 @@ class TestAgent(BaseAgent):
             command=agent_input.command,
             timeout_s=agent_input.timeout_s,
             kind=agent_input.kind,
+            task_id=ctx.task_id,
         )
         output = TestOutput(
             status=result.status,

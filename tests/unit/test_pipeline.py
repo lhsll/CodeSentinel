@@ -27,19 +27,21 @@ def make_inventory(tmp_path: Path, files: dict[str, str]):
 
 
 def draft(**overrides) -> FindingDraft:
-    base = dict(
-        rule_id="CS-B003",
-        title="Comparison to None with equality operator",
-        category=FindingCategory.BUG,
-        severity=Severity.P3,
-        confidence=0.9,
-        location=CodeLocation(path="app.py", line=2),
-        message="Use 'is None'",
-        snippet="if x == None:",
-        evidence=[Evidence(kind="code", description="matched source line", snippet="if x == None:")],
-        source="rules:bughunter",
-        validation_method=ValidationMethod.STATIC_AST,
-    )
+    base = {
+        "rule_id": "CS-B003",
+        "title": "Comparison to None with equality operator",
+        "category": FindingCategory.BUG,
+        "severity": Severity.P3,
+        "confidence": 0.9,
+        "location": CodeLocation(path="app.py", line=2),
+        "message": "Use 'is None'",
+        "snippet": "if x == None:",
+        "evidence": [
+            Evidence(kind="code", description="matched source line", snippet="if x == None:")
+        ],
+        "source": "rules:bughunter",
+        "validation_method": ValidationMethod.STATIC_AST,
+    }
     base.update(overrides)
     return FindingDraft(**base)
 
@@ -47,9 +49,11 @@ def draft(**overrides) -> FindingDraft:
 def test_validate_accepts_ast_finding_with_evidence(tmp_path):
     inv = make_inventory(tmp_path, {"app.py": SAMPLE})
     accepted, rejected = validate_findings([draft()], inv)
-    assert len(accepted) == 1 and not rejected
+    assert len(accepted) == 1
+    assert not rejected
     item = accepted[0]
-    assert item.verified is True and item.status == "confirmed"
+    assert item.verified is True
+    assert item.status == "confirmed"
     assert item.validation["level"] == "static_verified"
     assert item.draft.snippet == "if x == None:"
 
@@ -83,7 +87,8 @@ def test_validate_clamps_line_and_flags_snippet_mismatch(tmp_path):
         location=CodeLocation(path="app.py", line=2),
     )
     accepted, rejected = validate_findings([stale_pattern], inv)
-    assert accepted == [] and rejected[0]["reason"].startswith("pattern snippet no longer matches")
+    assert accepted == []
+    assert rejected[0]["reason"].startswith("pattern snippet no longer matches")
 
     pattern_ok = draft(
         rule_id="CS-S101",
@@ -94,7 +99,8 @@ def test_validate_clamps_line_and_flags_snippet_mismatch(tmp_path):
         location=CodeLocation(path="app.py", line=2),
     )
     accepted, _ = validate_findings([pattern_ok], inv)
-    assert accepted[0].verified is True and accepted[0].validation["level"] == "pattern_verified"
+    assert accepted[0].verified is True
+    assert accepted[0].validation["level"] == "pattern_verified"
 
 
 def test_validate_model_finding_is_never_auto_verified(tmp_path):
@@ -113,19 +119,33 @@ def test_validate_model_finding_is_never_auto_verified(tmp_path):
 
     bad_model = model.model_copy(update={"snippet": "totally different line"})
     accepted, rejected = validate_findings([bad_model], inv)
-    assert accepted == [] and "does not match" in rejected[0]["reason"]
+    assert accepted == []
+    assert "does not match" in rejected[0]["reason"]
 
 
 def test_deduplicate_merges_same_and_similar_findings(tmp_path):
     inv = make_inventory(tmp_path, {"app.py": SAMPLE})
     a = draft(confidence=0.9)
-    b = draft(rule_id="RUFF-E711", confidence=0.8, source="ruff", tags=["ruff"], evidence=[Evidence(kind="tool_output", description="ruff")])
-    c = draft(rule_id="CS-Q007", title="open() without explicit encoding", location=CodeLocation(path="app.py", line=2), message="different issue")
+    b = draft(
+        rule_id="RUFF-E711",
+        confidence=0.8,
+        source="ruff",
+        tags=["ruff"],
+        evidence=[Evidence(kind="tool_output", description="ruff")],
+    )
+    c = draft(
+        rule_id="CS-Q007",
+        title="open() without explicit encoding",
+        location=CodeLocation(path="app.py", line=2),
+        message="different issue",
+    )
     accepted, _ = validate_findings([a, b, c], inv)
     kept, dups = deduplicate_findings(accepted)
     assert len(kept) == 2
     assert len(dups) == 1
-    winner = next(k for k in kept if k.draft.location.path == "app.py" and k.draft.rule_id == "CS-B003")
+    winner = next(
+        k for k in kept if k.draft.location.path == "app.py" and k.draft.rule_id == "CS-B003"
+    )
     assert "deduplicated" in winner.draft.tags
     assert set(winner.sources) == {"rules:bughunter", "ruff"}
     assert len(winner.draft.evidence) >= 2
@@ -133,11 +153,19 @@ def test_deduplicate_merges_same_and_similar_findings(tmp_path):
 
 def test_deduplicate_keeps_verified_winner(tmp_path):
     inv = make_inventory(tmp_path, {"app.py": SAMPLE})
-    model = draft(rule_id="AI-BUG-001", validation_method=ValidationMethod.MODEL_REVIEW, model_proposed=True, confidence=0.75, source="bug_hunter")
+    model = draft(
+        rule_id="AI-BUG-001",
+        validation_method=ValidationMethod.MODEL_REVIEW,
+        model_proposed=True,
+        confidence=0.75,
+        source="bug_hunter",
+    )
     static = draft(confidence=0.9)
     accepted, _ = validate_findings([model, static], inv)
-    kept, dups = deduplicate_findings(accepted)
-    assert len(kept) == 1 and kept[0].draft.rule_id == "CS-B003" and kept[0].verified is True
+    kept, _dups = deduplicate_findings(accepted)
+    assert len(kept) == 1
+    assert kept[0].draft.rule_id == "CS-B003"
+    assert kept[0].verified is True
 
 
 def test_severity_context_adjustments():
@@ -146,7 +174,9 @@ def test_severity_context_adjustments():
     assert base.draft.severity is Severity.P2  # not in a test path
 
     test_file = ProcessedFinding(
-        draft=draft(severity=Severity.P2, location=CodeLocation(path="tests/test_app.py", line=1)), verified=True, status="confirmed"
+        draft=draft(severity=Severity.P2, location=CodeLocation(path="tests/test_app.py", line=1)),
+        verified=True,
+        status="confirmed",
     )
     assess_severity(test_file)
     assert test_file.draft.severity is Severity.P3
@@ -154,38 +184,55 @@ def test_severity_context_adjustments():
 
     auth_security = ProcessedFinding(
         draft=draft(
-            rule_id="CS-S003", category=FindingCategory.SECURITY, severity=Severity.P1, cwe="CWE-89",
+            rule_id="CS-S003",
+            category=FindingCategory.SECURITY,
+            severity=Severity.P1,
+            cwe="CWE-89",
             location=CodeLocation(path="api/auth/login.py", line=10),
         ),
-        verified=True, status="confirmed",
+        verified=True,
+        status="confirmed",
     )
     assess_severity(auth_security)
     assert auth_security.draft.severity is Severity.P0
 
     model_finding = ProcessedFinding(
         draft=draft(
-            rule_id="AI-SEC-001", category=FindingCategory.SECURITY, severity=Severity.P2, model_proposed=True,
+            rule_id="AI-SEC-001",
+            category=FindingCategory.SECURITY,
+            severity=Severity.P2,
+            model_proposed=True,
             location=CodeLocation(path="api/auth/login.py", line=10),
         ),
-        verified=False, status="detected",
+        verified=False,
+        status="detected",
     )
     assess_severity(model_finding)
     assert model_finding.draft.severity is Severity.P2
     assert "never upranked" in model_finding.severity_rationale
 
-    low_conf = ProcessedFinding(draft=draft(severity=Severity.P2, confidence=0.4), verified=False, status="detected")
+    low_conf = ProcessedFinding(
+        draft=draft(severity=Severity.P2, confidence=0.4), verified=False, status="detected"
+    )
     assess_severity(low_conf)
     assert low_conf.draft.severity is Severity.P3
 
     example_path = ProcessedFinding(
-        draft=draft(severity=Severity.P2, location=CodeLocation(path="examples/demo.py", line=1)), verified=True, status="confirmed"
+        draft=draft(severity=Severity.P2, location=CodeLocation(path="examples/demo.py", line=1)),
+        verified=True,
+        status="confirmed",
     )
     assess_severity(example_path)
     assert example_path.draft.severity is Severity.P3
 
     floor = ProcessedFinding(
-        draft=draft(severity=Severity.P4, location=CodeLocation(path="tests/test_x.py", line=1), confidence=0.5),
-        verified=False, status="detected",
+        draft=draft(
+            severity=Severity.P4,
+            location=CodeLocation(path="tests/test_x.py", line=1),
+            confidence=0.5,
+        ),
+        verified=False,
+        status="detected",
     )
     assess_severity(floor)
     assert floor.draft.severity is Severity.P4  # clamped at P4
@@ -194,11 +241,27 @@ def test_severity_context_adjustments():
 def test_process_findings_sorts_by_severity(tmp_path):
     inv = make_inventory(tmp_path, {"app.py": SAMPLE, "web/a.js": "el.innerHTML = x\n"})
     drafts = [
-        draft(rule_id="CS-Q007", severity=Severity.P3, title="open() without explicit encoding", message="x", snippet=None),
-        draft(rule_id="CS-S102", category=FindingCategory.SECURITY, severity=Severity.P2, validation_method=ValidationMethod.STATIC_PATTERN,
-              location=CodeLocation(path="web/a.js", line=1), snippet="el.innerHTML = x", title="Unsafe HTML sink (XSS)", message="xss"),
+        draft(
+            rule_id="CS-Q007",
+            severity=Severity.P3,
+            title="open() without explicit encoding",
+            message="x",
+            snippet=None,
+        ),
+        draft(
+            rule_id="CS-S102",
+            category=FindingCategory.SECURITY,
+            severity=Severity.P2,
+            validation_method=ValidationMethod.STATIC_PATTERN,
+            location=CodeLocation(path="web/a.js", line=1),
+            snippet="el.innerHTML = x",
+            title="Unsafe HTML sink (XSS)",
+            message="xss",
+        ),
     ]
     result = process_findings(drafts, inv)
-    assert [f.draft.severity for f in result.findings] == sorted(f.draft.severity for f in result.findings)
+    assert [f.draft.severity for f in result.findings] == sorted(
+        f.draft.severity for f in result.findings
+    )
     assert result.findings[0].draft.rule_id == "CS-S102"
     assert result.rejected == []

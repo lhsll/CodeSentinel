@@ -209,9 +209,7 @@ def _unpacking_mismatch(target: ast.AST, value: ast.AST) -> tuple[int, int] | No
             continue
         if len(current_target.elts) != len(value_elements):
             return len(current_target.elts), len(value_elements)
-        for target_element, value_element in zip(
-            current_target.elts, value_elements, strict=False
-        ):
+        for target_element, value_element in zip(current_target.elts, value_elements, strict=False):
             if isinstance(target_element, (ast.Tuple, ast.List)):
                 stack.append((target_element, value_element))
     return None
@@ -270,6 +268,7 @@ def _division_symbol(op: ast.operator) -> str:
     if isinstance(op, ast.FloorDiv):
         return "//"
     return "%"
+
 
 # ---- CS-L001 max/min on empty literal without default ----------------------
 def _l001(tree: ast.Module, sf: SourceFile, text: str, ctx: RuleContext) -> list[RuleHit]:
@@ -547,6 +546,7 @@ def _l008(tree: ast.Module, sf: SourceFile, text: str, ctx: RuleContext) -> list
         )
     return hits
 
+
 # ---- CS-L009 missing constant key in literal dict lookup -------------------
 def _l009(tree: ast.Module, sf: SourceFile, text: str, ctx: RuleContext) -> list[RuleHit]:
     hits: list[RuleHit] = []
@@ -707,9 +707,7 @@ def _datetime_bindings(tree: ast.Module) -> tuple[dict[str, str], set[str]]:
     return mapping, _collect_bound_names(tree, include_imports=False)
 
 
-def _datetime_constructor(
-    call: ast.Call, mapping: dict[str, str], rebound: set[str]
-) -> str | None:
+def _datetime_constructor(call: ast.Call, mapping: dict[str, str], rebound: set[str]) -> str | None:
     func = call.func
     if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
         base = func.value.id

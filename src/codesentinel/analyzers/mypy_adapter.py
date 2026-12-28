@@ -56,7 +56,8 @@ class MypyAdapter(AnalyzerAdapter):
                 proc = subprocess.run(
                     [
                         binary,
-                        "--config-file=", "--output",
+                        "--config-file=",
+                        "--output",
                         "json",
                         "--no-error-summary",
                         "--ignore-missing-imports",
@@ -64,7 +65,7 @@ class MypyAdapter(AnalyzerAdapter):
                         "--cache-dir",
                         cache,
                         "--no-color-output",
-                        *["./"+path for path in py_files[:2000]],
+                        *["./" + path for path in py_files[:2000]],
                     ],
                     capture_output=True,
                     text=True,

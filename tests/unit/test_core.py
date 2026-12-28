@@ -11,7 +11,13 @@ from codesentinel.core.enums import FINDING_TRANSITIONS, FindingStatus, Severity
 from codesentinel.core.errors import ConfigError, NotFoundError, ProviderUnavailable, StageFailure
 from codesentinel.core.ids import is_valid_id, new_id
 from codesentinel.core.logging import RedactingFormatter, configure_logging, get_logger
-from codesentinel.core.redaction import SecretRegistry, redact, redact_obj, register_secret, secret_registry
+from codesentinel.core.redaction import (
+    SecretRegistry,
+    redact,
+    redact_obj,
+    register_secret,
+    secret_registry,
+)
 
 
 def test_ids_are_prefixed_sortable_and_validated():
@@ -30,7 +36,8 @@ def test_error_hierarchy_and_serialization():
     assert err.http_status == 404
     assert err.to_dict() == {"code": "not_found", "message": "missing", "details": {"id": "x"}}
     sf = StageFailure("boom", stage="static_analysis", recoverable=True)
-    assert sf.recoverable and sf.stage == "static_analysis"
+    assert sf.recoverable
+    assert sf.stage == "static_analysis"
     assert ProviderUnavailable("down").http_status == 503
 
 
@@ -134,7 +141,9 @@ def test_logging_redacts_secrets():
     formatter = RedactingFormatter("%(message)s")
     import logging
 
-    record = logging.LogRecord("codesentinel.test", logging.INFO, __file__, 1, "token=log-secret-value-xyz", (), None)
+    record = logging.LogRecord(
+        "codesentinel.test", logging.INFO, __file__, 1, "token=log-secret-value-xyz", (), None
+    )
     assert "log-secret-value-xyz" not in formatter.format(record)
     configure_logging("DEBUG", json_output=True)
     log = get_logger("unit")

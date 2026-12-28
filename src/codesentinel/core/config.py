@@ -56,6 +56,29 @@ class ModelProviderConfig(BaseModel):
     enabled: bool = True
     headers: dict[str, str] = Field(default_factory=dict)
 
+    @field_validator("base_url")
+    @classmethod
+    def clean_url(cls, url: str | None) -> str | None:
+        from urllib.parse import urlsplit
+
+        if url:
+            v = urlsplit(url)
+            if (
+                not v.hostname
+                or v.username is not None
+                or v.password is not None
+                or v.query
+                or v.fragment
+                or (
+                    v.scheme != "https"
+                    and not (v.scheme == "http" and v.hostname in {"localhost", "127.0.0.1", "::1"})
+                )
+            ):
+                raise ValueError(
+                    "expected HTTPS endpoint or loopback HTTP; no credentials/query/fragment"
+                )
+        return url
+
     def public_dict(self) -> dict[str, Any]:
         return {
             "id": self.id,
@@ -184,6 +207,7 @@ class Settings(BaseSettings):
         for p in self.models.providers:
             if p.api_key:
                 values.append(p.api_key.get_secret_value())
+            values.extend(p.headers.values())
         return [v for v in values if v]
 
     def register_secrets(self) -> None:
@@ -213,8 +237,8 @@ class Settings(BaseSettings):
         data = _deep_merge(data, env_overrides)
         try:
             settings = cls(**data)
-        except Exception as exc:  # pydantic ValidationError -> ConfigError
-            raise ConfigError(f"invalid configuration: {exc}") from exc
+        except Exception:  # pydantic ValidationError -> ConfigError
+            raise ConfigError("invalid configuration; check field types and bounds") from None
         if path is not None:
             settings.config_file = str(path)
         settings.register_secrets()
@@ -233,10 +257,7 @@ class Settings(BaseSettings):
             if not p.exists():
                 raise ConfigError(f"config file not found: {p}")
             return p
-        for name in DEFAULT_CONFIG_NAMES:
-            p = Path.cwd() / name
-            if p.exists():
-                return p
+        # Repository contents are data, never control-plane configuration.
         user_cfg = Path.home() / ".config" / "codesentinel" / "config.yaml"
         if user_cfg.exists():
             return user_cfg
@@ -246,8 +267,8 @@ class Settings(BaseSettings):
     def _read_yaml(path: Path) -> dict[str, Any]:
         try:
             raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        except yaml.YAMLError as exc:
-            raise ConfigError(f"cannot parse config file {path}: {exc}") from exc
+        except (OSError, UnicodeError, yaml.YAMLError):
+            raise ConfigError(f"cannot parse config file {path}") from None
         if not isinstance(raw, dict):
             raise ConfigError(f"config file {path} must contain a mapping at top level")
         return _expand_env(raw)

@@ -193,8 +193,13 @@ def _tokens(text: str) -> set[str]:
 
 
 def _similar(a: FindingDraft, b: FindingDraft) -> bool:
-    if (a.model_proposed and b.model_proposed and a.location == b.location
-        and _norm(a.title)==_norm(b.title) and _norm(a.message)==_norm(b.message)):
+    if (
+        a.model_proposed
+        and b.model_proposed
+        and a.location == b.location
+        and _norm(a.title) == _norm(b.title)
+        and _norm(a.message) == _norm(b.message)
+    ):
         return True
     if a.location.path != b.location.path or a.category is not b.category:
         return False

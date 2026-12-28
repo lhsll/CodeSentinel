@@ -14,11 +14,10 @@ log = get_logger(__name__)
 
 def load_rule_packs() -> dict[str, list]:
     """Import the built-in rule packs lazily (keeps module import order simple)."""
+    from codesentinel.bughunter import literals
     from codesentinel.bughunter import rules as bug_rules
     from codesentinel.performance import rules as perf_rules
     from codesentinel.quality import rules as quality_rules
-
-    from codesentinel.bughunter import literals
 
     return {
         "bughunter": [*bug_rules.pack(), *literals.pack()],

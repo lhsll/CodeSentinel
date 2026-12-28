@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import re
-import subprocess
 from pathlib import Path
 
 from codesentinel.core.enums import Language
+from codesentinel.core.gitinfo import inspect_working_tree
 from codesentinel.core.models import GitInfo, ManifestInfo, ProjectProfile
 from codesentinel.discovery.languages import is_code_language
 from codesentinel.discovery.manifests import parse_manifest, python_frameworks
@@ -61,47 +61,18 @@ _TEST_COMMANDS_BY_LANG: dict[Language, list[str]] = {
 
 
 def read_git_info(root: Path, timeout: float = 10.0) -> GitInfo:
-    def git(*args: str) -> subprocess.CompletedProcess[str] | None:
-        try:
-            return subprocess.run(
-                ["git", "-C", str(root), *args],
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            return None
+    """Report Git state using an isolated probe repository (never runs git in ``root``)."""
 
-    inside = git("rev-parse", "--is-inside-work-tree")
-    if inside is None or inside.returncode != 0 or inside.stdout.strip() != "true":
+    state = inspect_working_tree(Path(root), timeout=timeout)
+    if state is None:
         return GitInfo(is_repo=False)
-    branch = git("branch", "--show-current")
-    head = git("rev-parse", "HEAD")
-    status = git("status", "--porcelain")
-    modified: list[str] = []
-    untracked: list[str] = []
-    if status is not None and status.returncode == 0:
-        for line in status.stdout.splitlines():
-            if len(line) < 4:
-                continue
-            code, path = line[:2], line[3:].strip()
-            if " -> " in path:
-                path = path.split(" -> ", 1)[1]
-            path = path.strip('"')
-            if code == "??":
-                untracked.append(path)
-            else:
-                modified.append(path)
     return GitInfo(
         is_repo=True,
-        branch=(branch.stdout.strip() or None) if branch is not None else None,
-        head_sha=(head.stdout.strip() or None)
-        if head is not None and head.returncode == 0
-        else None,
-        dirty=bool(modified or untracked),
-        modified_files=sorted(modified),
-        untracked_files=sorted(untracked),
+        branch=state.branch,
+        head_sha=state.head_sha,
+        dirty=bool(state.modified or state.untracked),
+        modified_files=sorted(state.modified),
+        untracked_files=sorted(state.untracked),
     )
 
 
