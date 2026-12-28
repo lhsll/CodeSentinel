@@ -23,12 +23,16 @@ export function useApi<T>(loader: () => Promise<T>, deps: unknown[], options: { 
   const intervalMs = options.intervalMs
   const resetOnChange = options.resetOnChange
 
+  // A polling tick or an incoming event refreshes the same record. Only a
+  // different selection invalidates the last successful response.
+  useEffect(() => {
+    if (resetOnChange) setData(undefined)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [...deps, resetOnChange])
+
   useEffect(() => {
     let alive = true
     setLoading(true)
-    if (resetOnChange) {
-      setData(undefined)
-    }
     setError(null)
     loaderRef
       .current()

@@ -211,6 +211,30 @@ describe('Audit Center page', () => {
     expect(screen.getByRole('link', { name: 'View report' })).toHaveAttribute('href', '/reports?task=task-fixture-1')
   })
 
+  it.each([0, 1, 2])('orders %i repair rounds before reporting without phantom rows', async (rounds) => {
+    const order = ['initialize','project_discovery','project_understanding','static_analysis','ai_audit',
+      'finding_validation','finding_deduplication','severity_assessment','repair_planning']
+    for(let i=1;i<=rounds;i++) {
+      for(const key of ['patch_generation','patch_validation','isolated_execution','regression_testing','independent_review']) order.push(`${key}#r${i}`)
+    }
+    order.push('final_reporting')
+    const stages = order.map(key => ({key, stage:key.split('#')[0], status: key === 'ai_audit' || (!rounds && key === 'repair_planning') ? 'skipped':'succeeded'})).reverse()
+    mockApi(url => url.endsWith('/api/v1/audits/task-fixture-1') ? jsonResponse({
+      ...taskFixture, mode:rounds ? 'audit_fix':'audit', workflow:{...taskFixture.workflow,stages},
+    }) : null)
+    renderWithRouter(<Routes><Route path="/audits/:taskId" element={<AuditCenterPage />} /></Routes>, ['/audits/task-fixture-1'])
+    const list = await screen.findByRole('list', {name:'Workflow stages'})
+    const rows = within(list).getAllByRole('listitem')
+    expect(rows).toHaveLength(order.length)
+    order.forEach((key,i) => {
+      const [name,round] = key.split('#')
+      expect(rows[i]).toHaveTextContent(name.replaceAll('_',' '))
+      if(round) expect(rows[i]).toHaveTextContent(round)
+    })
+    expect(within(list).queryByText('pending')).toBeNull()
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow','100')
+  })
+
   it('shows an error state with retry when the audit cannot be loaded', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => unavailable()))
     renderWithRouter(<Routes><Route path="/audits/:taskId" element={<AuditCenterPage />} /></Routes>, ['/audits/task-fixture-1'])

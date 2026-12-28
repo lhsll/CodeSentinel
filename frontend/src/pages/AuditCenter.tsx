@@ -6,12 +6,7 @@ import { Card, EmptyState, ErrorState, KeyValue, LoadingState, SeverityBadge, St
 import { useApi } from '../hooks/useApi'
 import { useTaskSocket } from '../hooks/useTaskSocket'
 
-const STAGE_ORDER = [
-  'initialize', 'project_discovery', 'project_understanding', 'static_analysis', 'ai_audit',
-  'finding_validation', 'finding_deduplication', 'severity_assessment', 'repair_planning',
-  'patch_generation', 'patch_validation', 'isolated_execution', 'regression_testing',
-  'independent_review', 'final_reporting',
-]
+import { workflowRows } from '../lib/workflow'
 
 function stageLabel(key: string): string {
   return key.split('#')[0].replace(/_/g, ' ')
@@ -19,7 +14,7 @@ function stageLabel(key: string): string {
 
 export function AuditCenterPage() {
   const { taskId } = useParams()
-  if (taskId) return <AuditDetail taskId={taskId} />
+  if (taskId) return <AuditDetail key={taskId} taskId={taskId} />
   return <AuditList />
 }
 
@@ -154,12 +149,7 @@ function AuditDetail({ taskId }: { taskId: string }) {
   if (audit.error && !audit.data) return <ErrorState message={audit.error} onRetry={audit.reload} />
   if (!audit.data) return <EmptyState title="Audit not found" />
   const task: AuditTask = audit.data
-  const stages = task.workflow?.stages ?? []
-  const stageMap = new Map(stages.map((s) => [s.key, s]))
-  const roundKeys = stages.map((s) => s.key).filter((k) => k.includes('#r')).sort()
-  const orderedKeys = [...STAGE_ORDER, ...roundKeys.filter((k) => !STAGE_ORDER.includes(k))]
-  const done = stages.filter((s) => s.status === 'succeeded' || s.status === 'skipped').length
-  const progress = stages.length ? Math.round((done / Math.max(stages.length, STAGE_ORDER.length)) * 100) : 0
+  const { orderedKeys, stageMap, progress } = workflowRows(task)
   const running = task.status === 'running' || task.status === 'pending'
 
   return (

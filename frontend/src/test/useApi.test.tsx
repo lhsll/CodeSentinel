@@ -9,6 +9,7 @@ function Probe({ loader, resetOnChange }: { loader: (id: string) => Promise<stri
   return (
     <div>
       <button onClick={() => setId('b')}>switch</button>
+      <button onClick={state.reload}>refresh</button>
       <span data-testid="loading">{String(state.loading)}</span>
       <span data-testid="data">{state.data ?? 'none'}</span>
       <span data-testid="error">{state.error ?? 'none'}</span>
@@ -17,6 +18,19 @@ function Probe({ loader, resetOnChange }: { loader: (id: string) => Promise<stri
 }
 
 describe('useApi', () => {
+  it('keeps visible detail during same-id reloads and after a network interruption', async () => {
+    let rejectReload: (reason: Error) => void = () => {}
+    const loader = vi.fn().mockResolvedValueOnce('A').mockImplementationOnce(() => new Promise<string>((_,reject) => { rejectReload = reject }))
+    render(<Probe loader={loader} resetOnChange />)
+    await waitFor(() => expect(screen.getByTestId('data')).toHaveTextContent('A'))
+    act(() => screen.getByText('refresh').click())
+    expect(screen.getByTestId('loading')).toHaveTextContent('true')
+    expect(screen.getByTestId('data')).toHaveTextContent('A')
+    act(() => rejectReload(new Error('offline')))
+    await waitFor(() => expect(screen.getByTestId('error')).toHaveTextContent('offline'))
+    expect(screen.getByTestId('data')).toHaveTextContent('A')
+  })
+
   it('clears stale data when deps change with resetOnChange', async () => {
     let resolveB: (value: string) => void = () => {}
     const loader = vi.fn((id: string) => (id === 'a' ? Promise.resolve('A') : new Promise<string>((resolve) => { resolveB = resolve })))
