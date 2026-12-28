@@ -37,8 +37,8 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: OS, architecture, Python version, whether PostgreSQL is used, whether git is installed.
-      placeholder: Debian 13 / aarch64 / Python 3.13 / SQLite / git 2.47
+      description: Share only the platform, runtime, database and tools needed to reproduce the issue. Do not paste a system dump.
+      placeholder: Linux / Python 3.x / SQLite or PostgreSQL / Git installed
     validations:
       required: true
   - type: textarea
@@ -68,7 +68,7 @@ body:
     id: logs
     attributes:
       label: Relevant logs or output
-      description: Redact secrets. If the problem involves a model provider, describe the response shape, not raw keys.
+      description: Use the smallest redacted excerpt. Remove credentials, names, paths, run IDs and timestamps, including in images. Describe model responses rather than pasting them.
       render: text
   - type: checkboxes
     id: confirmations

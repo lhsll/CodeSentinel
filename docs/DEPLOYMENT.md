@@ -1,6 +1,6 @@
 # CodeSentinel 0.1.0 容器部署 / Container deployment
 
-适用于 CodeSentinel `0.1.0`（2026-12-28 源码树）的单机本地预览。覆盖两类镜像：用 Docker Compose
+适用于 CodeSentinel `0.1.0`的单机本地预览。覆盖两类镜像：用 Docker Compose
 运行平台控制台，以及用宿主机 rootless Podman 提供未受信测试的离线沙箱镜像。平台容器本身不是
 未受信测试沙箱，本方案也不面向公网、多用户或多机部署。
 
@@ -122,7 +122,7 @@ uv sync --locked --python 3.13
 - 端口冲突：设置 `CODESENTINEL_API_PORT` 后重启；宿主网络模式下无法用 `ports` 改映射。
 - `doctor` 显示 `analyzers: warn`、总体 `degraded`：可选分析器未安装；需要时用
   `WITH_DEV_EXTRAS=1` 构建。没有检查项为 `fail` 时退出码仍为 0。
-- `compose.yaml` 的 `tmpfs` 短语法在本机没有用 `docker compose config` 验证。若你的 Compose
+- 部署前用 `docker compose config -q` 校验 `compose.yaml` 的 `tmpfs` 短语法。若你的 Compose
   拒绝该写法，请停止部署并核对版本与挂载选项，不要丢弃 `noexec`、`nosuid`、`nodev` 等限制。
 
 ### 禁止事项与破坏性操作
@@ -137,24 +137,18 @@ uv sync --locked --python 3.13
 日志都会丢失；`docker rmi codesentinel:0.1.0` 和 `podman rmi localhost/codesentinel-test:0.1.0`
 分别删除本地镜像。常规停止只需 `docker compose down`，它会保留数据卷。
 
-### 未实测项
+### 验证范围与未实测项
 
-本机没有 Docker 和 Podman，以下内容**未实测**：`docker build`（含 `npm ci`、`npm run build`、
-`uv sync --locked`、wheel 构建）、`docker compose up -d` 与宿主回环 `127.0.0.1:8765` 的真实监听、
-健康检查和 WebSocket、uid `10001` 读取宿主项目的权限、`podman build`/`podman run` 及
-`scripts/oci_smoke.py` 的正向通过路径、实际模型提供商和容器内完整审计流程。
-仓库的 GitHub Actions `images` job 定义了在 GitHub 托管 runner 上用 Docker 启动控制台，以及用
-rootless Podman 构建沙箱镜像并调用 `scripts/oci_smoke.py` 的步骤；本机没有运行该 CI。
-
-本机已执行并通过的只有：`.venv/bin/python -IB scripts/check_deployment.py` 静态检查，以及缺少
-Podman 环境下的 `.venv/bin/python -I scripts/oci_smoke.py --expect-blocked`（退出码 126，
-`network_isolation` 和 `killed_reason` 为 `blocked`，输入文件未改变）。
+查看目标提交的 [CI 结果](https://github.com/lhsll/CodeSentinel/actions/workflows/ci.yml)。
+`images` 作业负责构建镜像、启动回环控制台，并以非 root 身份验证 Podman 样例。
+`check_deployment.py` 只检查静态配置；`oci_smoke.py --expect-blocked` 只验证拒绝路径。
+未实测的目标机权限、资源耗尽、超时清理和实际模型调用不能据此判为通过。详见 [发布检查单](RELEASE_CHECKLIST.md)。
 
 ---
 
 ## English
 
-Applies to CodeSentinel `0.1.0` (2026-12-28 source tree) as a single-host local preview. It covers two
+Applies to CodeSentinel `0.1.0` as a single-host local preview. It covers two
 images: the platform console run with Docker Compose, and the offline untrusted-test sandbox image built
 with rootless Podman on the host. The platform container is not an untrusted-test sandbox, and this setup
 is not intended for public, multi-user or multi-host deployment.
@@ -288,7 +282,7 @@ input is added, update the matching contract and the input list in the script.
 - Port conflict: set `CODESENTINEL_API_PORT` and restart; host networking does not use `ports` mappings.
 - `doctor` reports `analyzers: warn` and overall `degraded`: optional analyzers are absent; build with
   `WITH_DEV_EXTRAS=1` when needed. The exit code stays 0 unless a check is `fail`.
-- The short `tmpfs` syntax in `compose.yaml` has not been checked locally with `docker compose config`.
+- Check the short `tmpfs` syntax in `compose.yaml` with `docker compose config -q` before deploying.
   If your Compose rejects it, stop and verify compatibility. Do not drop `noexec`, `nosuid` or `nodev`.
 
 ### Prohibitions and destructive operations
@@ -305,18 +299,10 @@ including the SQLite database, worktrees, reports and logs; `docker rmi codesent
 `podman rmi localhost/codesentinel-test:0.1.0` delete the local images. A normal stop is
 `docker compose down`, which keeps the data volume.
 
-### Not verified
+### Verification scope: Not verified by smoke tests alone
 
-This machine has neither Docker nor Podman, so the following are **Not verified**: `docker build`
-(including `npm ci`, `npm run build`, `uv sync --locked` and the wheel build), `docker compose up -d`
-with a real listener on host loopback `127.0.0.1:8765`, the health check and WebSocket traffic, uid
-`10001` reading a host project directory, `podman build`/`podman run` and the positive pass path of
-`scripts/oci_smoke.py`, real model providers and a full audit inside the container. The repository's
-GitHub Actions `images` job defines steps to start the console with Docker on a GitHub-hosted runner and
-to build the sandbox image with rootless Podman and run `scripts/oci_smoke.py`; that CI has not been run
-locally.
-
-Only these ran and passed on this machine: the static check
-`.venv/bin/python -IB scripts/check_deployment.py`, and
-`.venv/bin/python -I scripts/oci_smoke.py --expect-blocked` on the Podman-less host (exit code 126,
-`network_isolation` and `killed_reason` set to `blocked`, input files unchanged).
+Check the [CI run for the target revision](https://github.com/lhsll/CodeSentinel/actions/workflows/ci.yml).
+The `images` job builds images, starts a loopback console and tests a sample in rootless Podman.
+`check_deployment.py` checks static configuration. `oci_smoke.py --expect-blocked` tests refusal only.
+Neither establishes target-host permissions, resource exhaustion behaviour, timeout cleanup or live
+model access. See the [release checklist](RELEASE_CHECKLIST.md).

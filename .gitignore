@@ -24,4 +24,15 @@ test-results/
 *.local.yaml
 /codesentinel.y*ml
 /.codesentinel/
+# Raw receipts and local report exports are private.
+/receipt/
+/receipts/
+/report.json
+/codesentinel-report.md
+smoke.json
+cart-report.md
+cart.patch
+*.har
+*.p12
+*.pfx
 .DS_Store

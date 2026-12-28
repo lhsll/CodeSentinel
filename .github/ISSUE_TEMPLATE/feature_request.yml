@@ -2,6 +2,9 @@ name: Feature request
 description: Suggest a change to CodeSentinel's behaviour, scope, or developer experience
 labels: []
 body:
+  - type: markdown
+    attributes:
+      value: Use synthetic examples. Omit private code, credentials, local paths, personal details and unedited screenshots.
   - type: dropdown
     id: area
     attributes:

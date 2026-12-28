@@ -35,12 +35,22 @@ npm run playwright:check     # inspect the installed headless shell + missing sh
 npx playwright test --project=mobile-chromium
 ```
 
-## Debian ARM64 without root
+## Receipt privacy
 
-Playwright cannot install system libraries without root. On a minimal Debian ARM64 host the
+`npm test` runs the receipt-directory tests before Vitest. The separate
+[installed-wheel test](../../docs/RELEASE_CHECKLIST.md) creates an owner-only output directory.
+Pass a new directory name under an existing trusted parent outside this repository. It contains
+raw screenshots, a report, the test patch and a run-specific JSON summary. Do not share the
+folder, even on success. Review images using the [publication guide](../../CONTRIBUTING.md)
+before adding them to the approved set. The browser fixture suite above does not generate
+publishable evidence of a live backend.
+
+## Linux browser dependencies
+
+Installing system libraries may require an administrator. On a minimal Linux host the
 Chromium headless shell may fail to start because shared libraries such as `libnspr4.so`,
 `libnss3.so`, `libgbm.so.1`, `libxkbcommon.so.0`, `libatk-1.0.so.0`, `libasound.so.2` are missing.
-`npm run playwright:check` prints the exact missing libraries. With root available run
+`npm run playwright:check` lists missing library names without printing the browser installation path. With root available run
 `npx playwright install-deps chromium` (or install equivalent distro packages), then rerun
 `npm run test:e2e`. Without those libraries the suite cannot execute in a browser on that host;
 `npm run test:e2e:list` still verifies test discovery.

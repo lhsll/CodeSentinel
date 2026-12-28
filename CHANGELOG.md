@@ -11,6 +11,10 @@ Entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The pro
 - Single-file patch review in disposable Git worktrees, before/after test evidence, explicit failure and rollback states, a rootless test-runner contract and an isolated fixture test mode.
 - Frozen Alembic migrations, SQLite support, an optional PostgreSQL driver, Docker Compose and GitHub Actions definitions. English and Chinese manuals, policy, example projects and acceptance scripts.
 
+### Documentation privacy
+
+- Publish a verification map instead of workstation notes. Keep raw browser receipts outside the checkout. Label redacted console screenshots and verify their digests alongside the documentation.
+
 ### Fixed during preview
 
 - Refuse a stale patch after a target edit; preserve changes on rapid same-size rewrites, compare actual test outcomes and avoid certifying untested patches.

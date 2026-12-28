@@ -7,6 +7,7 @@ for this source tree, not a proof about lazy imports or third-party plugins.
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import re
 import tomllib
@@ -58,6 +59,55 @@ def imports() -> None:
     )
 
 
+# Review the actual flattened pixels and metadata before changing these digests.
+# This is a drift check, not OCR, secret detection or an automated approval.
+APPROVED_IMAGES = {
+    "dashboard.png": "496d8e6a1bfce0dcaba0621d3cd262b2afae168fb32b497aa87f4026cabafc5e",
+    "mobile.png": "acaf30ee1314bdfe7f8b1f39484dd932e39c4ae7ed92e257dba0d61fb88cfa4d",
+    "repair.png": "e9f695339d1ccb49e8e18f5b3708ab0e2a8355254d86636b0288a22169fab637",
+    "workflow.png": "94eb491e954765d2ad1f403f7a1b1aaddbc61e93afded81da2393f77d8c19b27",
+}
+LOCAL_TRACE = re.compile(
+    r"(?:/(?:home|users|root|tmp|private/var/folders|var/tmp|var/folders)/[^/\s`]+"
+    r"|[a-z]:[/\\]Users[/\\]|file://|[a-z]{3}_\d{10}_[a-f0-9]{8}"
+    r"|\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))"
+    r"\.\d{1,3}\.\d{1,3}\b)",
+    re.IGNORECASE,
+)
+
+
+def public_materials(root: Path) -> None:
+    docs_dir = root / "docs"
+    images = docs_dir / "images"
+    if docs_dir.is_symlink() or images.is_symlink() or not images.is_dir():
+        raise ValueError("Expected a local directory of reviewed screenshots")
+    if {p.name for p in images.iterdir()} != set(APPROVED_IMAGES):
+        raise ValueError("Unexpected or missing screenshot; review the published set")
+    for name, digest in APPROVED_IMAGES.items():
+        image = images / name
+        if image.is_symlink() or not image.is_file() or image.stat().st_size > 2_000_000:
+            raise ValueError(f"Expected a regular screenshot under 2 MB: {name}")
+        if hashlib.sha256(image.read_bytes()).hexdigest() != digest:
+            raise ValueError(f"Review pixels and metadata before updating {name}")
+    for entry in docs_dir.rglob("*"):
+        if entry.is_symlink() or (
+            not entry.is_dir() and entry.parent != images and entry.suffix != ".md"
+        ):
+            raise ValueError("Unexpected documentation artifact; do not include raw receipts")
+    paths = [*root.glob("*.md"), *docs_dir.rglob("*.md"), *(root / "frontend/e2e").glob("*.md")]
+    paths.extend((root / "examples").rglob("*.md"))
+    paths.extend(p for p in (root / ".github").rglob("*") if p.suffix in {".md", ".yml", ".yaml"})
+    for path in paths:
+        if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(root):
+            raise ValueError("Expected checkout-local documentation")
+        if LOCAL_TRACE.search(unquote(path.relative_to(root).as_posix())):
+            raise ValueError("Review local trace in a documentation filename")
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if LOCAL_TRACE.search(unquote(line)):
+                raise ValueError(f"Review local trace at {path.relative_to(root)}:{number}")
+    print(f"Publication checks: {len(paths)} text files, {len(APPROVED_IMAGES)} reviewed images")
+
+
 def docs() -> None:
     links = 0
     for directory in (ROOT / "docs", ROOT, ROOT / "frontend/e2e"):
@@ -101,6 +151,7 @@ def manifests() -> None:
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run without -O")
+    public_materials(ROOT)
     imports()
     manifests()
     docs()

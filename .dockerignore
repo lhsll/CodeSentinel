@@ -54,6 +54,14 @@ htmlcov
 **/codesentinel.y*ml
 **/*.local.yaml
 .codesentinel
+receipt
+receipts
+report.json
+codesentinel-report.md
+**/smoke.json
+**/cart-report.md
+**/cart.patch
+**/*.har
 **/.DS_Store
 
 # --- not needed to build the image (smaller context, fewer hosts files leak in) -

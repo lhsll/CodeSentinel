@@ -8,14 +8,15 @@ import { once } from 'node:events'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { dirname, join, resolve, isAbsolute } from 'node:path'
+import { dirname, join, isAbsolute } from 'node:path'
+import { createReceiptDir } from './private-receipt.mjs'
 import { setTimeout as delay } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 
 const [cli, outdir] = process.argv.slice(2)
 assert(cli && isAbsolute(cli) && outdir, 'pass /absolute/path/to/venv/bin/codesentinel and an output directory')
 assert(process.getuid() !== 0, 'must be non-root')
-const dir = resolve(outdir)
+const dir = createReceiptDir(outdir)
 const sample = fileURLToPath(new URL('../../examples/cart/', import.meta.url))
 const fixed = {
   'cart.py': '5a37e63cbce110b19925f794b9ea030bb5786fb6d57f02c559020fdadd832a7d',
@@ -38,7 +39,7 @@ const env = { HOME: tmp, PATH: `${dirname(cli)}:/usr/local/bin:/usr/bin:/bin`, L
 const run = (file, args, cwd=tmp) => execFileSync(file, args,{ cwd, env, encoding:'utf8',timeout:45000,stdio:['ignore','pipe','pipe'] })
 let server, browser, passed = false
 try {
-  mkdirSync(dir,{recursive:true}); mkdirSync(root,{recursive:true})
+  mkdirSync(root,{recursive:true})
   for (const [name,digest] of Object.entries(fixed)) {
     const bytes = readFileSync(join(sample,name))
     assert.equal(createHash('sha256').update(bytes).digest('hex'),digest)
@@ -61,7 +62,7 @@ try {
   const health = await get('health')
   assert.equal(health.database, 'ok'); assert.deepEqual(health.providers_available,[])
   browser = await chromium.launch()
-  const page = await browser.newPage({viewport:{width:1440,height:1030},timezoneId:'Asia/Shanghai'})
+  const page = await browser.newPage({viewport:{width:1440,height:1030},timezoneId:'UTC'})
   page.setDefaultTimeout(18000)
   const errors=[], frames=new Set()
   page.on('pageerror', e => errors.push(e.name))
@@ -162,7 +163,20 @@ try {
   writeFileSync(join(dir,'smoke.json'),JSON.stringify(result,null,2)+'\n')
   writeFileSync(join(dir,'cart.patch'),repair.patches[0].content)
   writeFileSync(join(dir,'cart-report.md'),report.markdown)
-  console.log(JSON.stringify(result));passed=true
+  const { version, backend, sample: fixture, static_only, stage_records, rule, status, tests, checked } = result
+  console.log(JSON.stringify({ version, backend, sample: fixture, static_only, stage_records,
+    websocket_events_received: frames.size > 0, rule, status, tests, checked }))
+  passed=true
+} catch (error) {
+  // Browser and CLI errors can contain private paths, task IDs, URLs and payloads.
+  // Preserve diagnostics for local inspection but do not print them in public runs.
+  try {
+    const detail = error instanceof Error ? error.stack ?? error.message : String(error)
+    writeFileSync(join(dir, 'failure.txt'), `${detail}\n`, { flag: 'wx', mode: 0o600 })
+  } catch {
+    throw new Error('Installed smoke failed; private diagnostics could not be saved')
+  }
+  throw new Error('Installed smoke failed; inspect failure.txt in the private receipt directory')
 } finally {
   if(browser) await browser.close()
   if(server && server.exitCode===null && server.signalCode===null){
@@ -171,5 +185,5 @@ try {
     try{await stop}finally{clearTimeout(timer)}
   }
   if(passed) rmSync(tmp,{recursive:true,force:true})
-  else console.error('Failed fixture retained at',tmp)
+  else console.error('Failed test data retained privately under the system temporary directory')
 }

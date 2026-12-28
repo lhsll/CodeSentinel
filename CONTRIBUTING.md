@@ -1,8 +1,8 @@
 # Contributing to CodeSentinel / 参与 CodeSentinel 开发
 
-This guide explains how to set up a checkout, what changes must satisfy, and the boundaries kept in this repository. Security issues follow [SECURITY.md](SECURITY.md), not the public issue tracker. Community expectations are in [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Verification and release evidence are recorded in [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md).
+This guide explains how to set up a checkout, what changes must satisfy, and the boundaries kept in this repository. Security issues follow [SECURITY.md](SECURITY.md), not the public issue tracker. Community expectations are in [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Verification steps and release requirements are listed in [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md).
 
-本文说明如何搭建开发环境、改动需要满足什么要求，以及本仓库坚持的边界。安全类问题按 [SECURITY.md](SECURITY.md) 私下报告，不要走公开 issue。社区行为准则见 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。验证与发布记录见 [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md)。
+本文说明如何搭建开发环境、改动需要满足什么要求，以及本仓库坚持的边界。安全类问题按 [SECURITY.md](SECURITY.md) 私下报告，不要走公开 issue。社区行为准则见 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。验证与发布要求见 [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md)。
 
 ## Scope / 项目范围
 
@@ -87,11 +87,11 @@ uv sync --locked --extra dev --extra treesitter
 
 - Markers `slow`, `e2e`, `fault`, `security` are declared in `pyproject.toml`; pytest runs with `--strict-markers`.
 - Tests must use the bundled `examples/` fixtures, temporary SQLite files, and the fake model transport in `tests/fake_llm.py`; never use real provider credentials or remote services.
-- Real browser, container, PostgreSQL, and real-model checks are separate verification items; record their results in [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) rather than assuming they passed.
+- Real browser, container, PostgreSQL, and real-model checks are separate verification items; follow [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) and publish reviewed summaries only.
 
 - 标记 `slow`、`e2e`、`fault`、`security` 在 `pyproject.toml` 中声明；pytest 启用 `--strict-markers`。
 - 测试只能使用仓库内的 `examples/` 样例、临时 SQLite 文件和 `tests/fake_llm.py` 的模型替身，不得使用真实模型凭据或远端服务。
-- 真实浏览器、容器、PostgreSQL 与真实模型检查属于独立验证项；结果记录在 [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md)，不要假定已通过。
+- 真实浏览器、容器、PostgreSQL 与真实模型检查属于独立验证项；遵循 [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md)，仅公开核准的摘要。
 
 ## Rules that keep the project safe / 安全与边界规则
 
@@ -106,6 +106,14 @@ uv sync --locked --extra dev --extra treesitter
 - **不要提交任何密钥或真实凭据**，包括 `.env`、provider key 与带令牌的日志；脱敏只是兜底，不是保密保证。密钥放环境变量，配置文件只写 `${VAR}` 引用。
 - **不要把范围扩成漏洞研究。** 新规则与分析器应停留在普通正确性、质量、性能、兼容性证据层面，不编写利用步骤、攻击工具或攻击指引。
 - **不要削弱访问控制。** 服务只监听回环并校验 `Host`、`Origin`、`Sec-Fetch-Site`；执行策略字段（`sandbox.allow_network`、`sandbox.allowed_env`、`sandbox.require_network_isolation`、`repair.require_review`、`repair.allow_ai_patches`、`repair.run_tests`）被有意设计为不可在运行时修改。
+
+## Publishing examples / 发布示例
+
+Treat installed-wheel receipts as private. Use a **new directory outside this checkout** with a restrictive umask. Do not attach the raw folder to an issue, release or CI artifact. For documentation, use the synthetic example only. Remove paths, IDs, timestamps, timings and raw events with opaque pixel replacements or cropping. Keep the actual diff, verdict and counts. Flatten the image, strip metadata and inspect the result visually and with local OCR. Label the edits.
+
+After review, calculate the SHA-256 of the final PNG, update the approved entries in `scripts/check_layout.py` and run `python scripts/check_layout.py`. Review the image and the digest change together. The check detects drift and selected local traces in public text. It cannot read a screenshot, prove anonymity or erase Git history.
+
+安装验收目录含私有回执，必须在仓库外新建并限制权限，勿将原件附到 issue、发行包或 CI 产物。文档只用仓库自带的合成样例。用不透明像素覆盖或裁切去除路径、编号、时间、耗时和原始事件；不要用模糊或可移除的覆盖层。保留真实补丁、结论和计数，合并图层、去掉元数据，经目视与本地 OCR 复核后说明改动。复核通过再计算最终 PNG 的 SHA-256，连同图片一起审阅并更新 `scripts/check_layout.py` 中的清单，执行 `python scripts/check_layout.py`。检查只识别图片变动和部分文本痕迹，不会读取图片文字、保证匿名或清除 Git 历史。
 
 ## Changing specific areas / 修改不同区域的要求
 
@@ -123,7 +131,7 @@ uv sync --locked --extra dev --extra treesitter
 
 **Frontend, API, CLI and packaging.** CLI and API are thin layers over `services`; services own persistence and orchestration. Do not call `WorkflowEngine` internals from a route. Error responses use the `CodeSentinelError` hierarchy so the API keeps its documented error shape. Keep the frontend's `/api/v1` client in sync with backend schemas, keep the server loopback/Host/Origin checks intact, and keep `scripts/build_wheel.py` embedding `frontend/dist` into `codesentinel/web` when packaging changes. `CODESENTINEL_FRONTEND_DIR` remains an explicit override for source or custom builds.
 
-**Docs and tests together.** Any change to behaviour, configuration, plugin contract, or CLI/API shape updates the corresponding Chinese and English document in the same PR (`docs/zh/USAGE.md`, `docs/en/USAGE.md`, architecture docs, or `CONTRIBUTING.md`). Bug fixes add a regression test under `tests/regression/`; record release-level verification in `docs/RELEASE_CHECKLIST.md` instead of claiming unexecuted checks in manuals.
+**Docs and tests together.** Any change to behaviour, configuration, plugin contract, or CLI/API shape updates the corresponding Chinese and English document in the same PR (`docs/zh/USAGE.md`, `docs/en/USAGE.md`, architecture docs, or `CONTRIBUTING.md`). Bug fixes add a regression test under `tests/regression/`; apply the checks in `docs/RELEASE_CHECKLIST.md` instead of claiming unexecuted checks in manuals.
 
 ## Pull requests and issues / 提交与讨论
 

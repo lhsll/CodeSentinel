@@ -205,5 +205,5 @@ streamed over WebSocket; the database remains authoritative and delivery is only
   300 MiB; sandbox 180 CPU s, 1024 MB, 128 MB file, 300 s, 200 000 bytes output.
 - **Known limits.** Python-centric AST depth; static import graph; heuristic test-output parsing;
   SQLite/single-host concurrency; at-least-once recovery; plugins and the trusted test runner are
-  unsandboxed; real providers, PostgreSQL, container isolation, and hosted CI remain unverified
-  unless separately reported in `docs/PROGRESS.md`.
+  unsandboxed. Check [the release criteria](../RELEASE_CHECKLIST.md) separately for provider
+  inference, database recovery and container isolation. CI results apply to a specific revision.

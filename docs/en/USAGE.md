@@ -1,6 +1,6 @@
 # Usage
 
-Applies to CodeSentinel `0.1.0` (source tree of 2026-12-28). This document covers installation, configuration, the CLI, the standalone worker, the REST/Web console, model providers, PostgreSQL, test-execution limits, and troubleshooting. Installation, test, and local-environment verification records live in the [Release checklist](../RELEASE_CHECKLIST.md); this document describes the public contract and known limits in the code. Container deployment is covered in [Deployment](../DEPLOYMENT.md).
+Applies to CodeSentinel `0.1.0`. This document covers installation, configuration, the CLI, the standalone worker, the REST/Web console, model providers, PostgreSQL, test-execution limits, and troubleshooting. See the [release checklist](../RELEASE_CHECKLIST.md) for verification steps and outstanding requirements. Container deployment is covered in [Deployment](../DEPLOYMENT.md).
 
 ## Purpose and when to use it
 
@@ -77,7 +77,7 @@ uv run codesentinel report --task <task_id> --output codesentinel-report.md
 - Sample directories: `examples/buggy-python` (contains a repairable sample), `examples/no-tests`, `examples/clean-python` (clean project with tests), `examples/multilang`, `examples/prompt-injection`, `examples/dangerous-build`, and `examples/cart`. Do not run `init` directly on the repository's `examples/`: it writes `codesentinel.yaml` there. Copy it to a temporary directory first if needed.
 - Any command initialises the data directory and database on first container construction; `scan` is read-only over the project but still creates the local data directory.
 - With no model provider configured, `audit` still runs static analysis; the `ai_audit` stage is skipped and the run is marked degraded, while the task can still complete normally.
-- See the [Release checklist](../RELEASE_CHECKLIST.md) for installation verification steps and local test records.
+- See the [Release checklist](../RELEASE_CHECKLIST.md) for installation checks and their limits.
 
 ## Core usage
 
@@ -253,7 +253,7 @@ export LLM_GATEWAY_TOKEN="…"
 uv run codesentinel doctor --check-providers
 ```
 
-**Real-model verification status (2026-12-28):** the first synthetic request returned HTTP 429 and degraded without retry. A separately approved quality-agent call from the installed wheel via another temporary transport succeeded and passed structured output validation on a two-line Python sample. This does not verify direct access to each provider, multi-agent inference or model-generated repairs. See the [Release checklist](../RELEASE_CHECKLIST.md).
+**Verifying a provider.** Start with a non-sensitive synthetic input and an approved endpoint. Check the selected role, response validation and fallback status. A successful role or a mock response does not verify other providers, multi-agent inference or model-assisted repair. See the [release checklist](../RELEASE_CHECKLIST.md).
 
 ### Standalone worker: enqueue, claim, and recover
 
@@ -375,10 +375,10 @@ The default is SQLite (`data_dir/codesentinel.db`, WAL, foreign keys, 5 s `busy_
 
 ```bash
 uv sync --locked --extra postgres
-export CODESENTINEL_DATABASE_URL='postgresql+psycopg://user:password@db.example:5432/codesentinel'
+export CODESENTINEL_DATABASE_URL="${APP_DATABASE_URL:?Set APP_DATABASE_URL privately}"
 ```
 
-Or set `database_url: postgresql+psycopg://sentinel:${PG_PASSWORD}@db.example:5432/codesentinel` in the config file (`${PG_PASSWORD}` expands at load time). The `psycopg` driver is required, which is the `postgres` extra. Credentials in the URL never show up in output: `config`/`doctor` mask it as `postgresql+psycopg://***@host/...`, and migration and connection error messages apply the same masking.
+Supply `APP_DATABASE_URL` through a trusted secret manager. Alternatively set `database_url: ${APP_DATABASE_URL}` in the trusted YAML and omit the export above. Use a full `postgresql+psycopg` URL with properly encoded components. The driver comes with the `postgres` extra. Treat connection URLs and diagnostic output as private even when masked.
 
 - The schema is managed by the Alembic revisions packaged in `codesentinel.migrations`. When any entry point builds a container, `Database.create_all()` runs `alembic upgrade head`; an unversioned legacy database matching the frozen initial schema is stamped, an incompatible one is refused. Manual migration is normally unnecessary.
 - Manual run: `uv run alembic -c alembic.ini upgrade head` (`migrations/env.py` takes the URL from `CODESENTINEL_DATABASE_URL`, then the URL resolved by `Settings.load()`; `sqlalchemy.url` in `alembic.ini` is only a fallback).
@@ -474,9 +474,9 @@ Data directory (default `~/.local/share/codesentinel`, changeable with `--data-d
 
 - [Architecture (English)](ARCHITECTURE.md) · [架构说明（中文）](../zh/ARCHITECTURE.md)
 - [Deployment: containers and CI](../DEPLOYMENT.md)
-- [Release checklist](../RELEASE_CHECKLIST.md) · [Delivery ledger](../PROGRESS.md)
+- [Release checklist](../RELEASE_CHECKLIST.md) · [Verification map](../PROGRESS.md)
 - [Contributing](../../CONTRIBUTING.md) · [Security policy](../../SECURITY.md) · [Code of conduct](../../CODE_OF_CONDUCT.md) · [README](../../README.md) · [License](../../LICENSE)
 
 ## Verification status
 
-This document records only the public usage and limits found in the source; it does not claim that tests or acceptance passed. Installation, test, PostgreSQL, container, and real-model verification records are tracked in the [Release checklist](../RELEASE_CHECKLIST.md). As of 2026-12-28, the only real-model call was made through a temporary transfer bridge and returned HTTP 429 with normal degradation as designed; there is no successful real-model end-to-end result yet, and it must not be recorded as a pass, retried on that basis, or described as a verified model path.
+This guide describes the public interface, not a certification. Match [CI results](https://github.com/lhsll/CodeSentinel/actions/workflows/ci.yml) to the revision being evaluated. Review the [release checklist](../RELEASE_CHECKLIST.md) for checks outside CI.

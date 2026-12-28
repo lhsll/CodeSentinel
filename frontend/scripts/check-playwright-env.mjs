@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Playwright preflight for Debian ARM64 (no root).
+ * Playwright preflight for Linux (no root required).
  *
  * Checks that the Chromium headless shell binary is present and whether its shared library
  * dependencies resolve on this machine. Never installs anything. Exit code 0 = launch prerequisites
@@ -30,13 +30,13 @@ try {
     console.error(`[playwright:check] Chromium headless shell not found. Run: npx playwright install chromium-headless-shell`)
     process.exit(2)
   }
-  console.log(`[playwright:check] browser: ${browserPath}`)
+  console.log('[playwright:check] Chromium headless shell found')
   const ldd = spawnSync('ldd', [browserPath], { encoding: 'utf8' })
   if (ldd.error) {
     console.log('[playwright:check] ldd unavailable; cannot inspect shared libraries')
     process.exit(2)
   }
-  const missing = [...new Set((ldd.stdout.match(/^\s*(\S+)\s+=>\s+not found/gm) || []).map((line) => line.trim().split(/\s+/)[0]))]
+  const missing = [...new Set((ldd.stdout.match(/^\s*(\S+)\s+=>\s+not found/gm) || []).map((line) => line.trim().split(/\s+/)[0]).map(name => /^[\w.+-]+$/.test(name) ? name : '[private library]'))]
   if (missing.length) {
     console.error(`[playwright:check] missing shared libraries (${missing.length}): ${missing.join(', ')}`)
     console.error('[playwright:check] Playwright cannot launch headless Chromium on this machine without those system libraries.')
@@ -46,13 +46,13 @@ try {
   console.log('[playwright:check] all shared library dependencies resolved')
   try {
     execFileSync(browserPath, ['--version'], { stdio: 'pipe', timeout: 15_000 })
-  } catch (err) {
-    console.error(`[playwright:check] binary failed to start: ${err.message.split('\n')[0]}`)
+  } catch {
+    console.error('[playwright:check] Chromium failed to start; check permissions and dependencies')
     process.exit(1)
   }
   console.log('[playwright:check] headless shell starts successfully')
   process.exit(0)
-} catch (err) {
-  console.error(`[playwright:check] ${err.message}`)
+} catch {
+  console.error('[playwright:check] cannot inspect Playwright installation; check packages and cache access')
   process.exit(2)
 }

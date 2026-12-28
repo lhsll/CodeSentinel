@@ -1,6 +1,6 @@
 # CodeSentinel
 
-**Autonomous AI Code Auditor & Repair Engine** · `0.1.0` local preview · [中文快速上手](#中文快速上手) · [Acceptance evidence](docs/RELEASE_CHECKLIST.md)
+**Autonomous AI Code Auditor & Repair Engine** · `0.1.0` local preview · [中文快速上手](#中文快速上手) · [Release criteria](docs/RELEASE_CHECKLIST.md)
 
 CodeSentinel turns an ordinary software defect into a reviewable change. It records the source evidence, proposed diff, before/after tests and review separately. A completed audit does **not** mean all findings were repaired. No merge, push or in-place fix is performed.
 
@@ -56,7 +56,11 @@ codesentinel report --task "$TASK_ID" -f json -o report.json
 
 这是单机单用户的代码质量预览版，不是正式发布版。上方命令可直接从源码启动；只有安装包时，在新的 Linux 虚拟环境里安装随附 wheel，再运行 `codesentinel serve`，浏览器打开 `http://127.0.0.1:8765/`。默认只接受启动目录下的项目。先跑 `scan` 看项目画像，再用 `audit` 看证据。`init PATH` 会写配置模板，不是扫描的必要步骤。`--auto` 仅在隔离副本中试修，不会把改动写回原项目。
 
-以下为安装版浏览器实际运行 `examples/cart` 的截图：样例里两个调用意外共享同一个列表。测试和数据都来自仓库内的自建样例，无真实模型参与。截图不是生产数据或容器验证。
+### Console walkthrough / 控制台示例
+
+The installed console ran `examples/cart`, a synthetic example in which two calls share a list. These are real screenshots, not mockups. Task identifiers, paths and timing details are masked; the workflow image stops before the raw event log. The patch and test results are unchanged. No live model or container was used for this example.
+
+以下截图来自安装版实际运行的 `examples/cart` 样例：两个调用意外共享同一个列表。任务编号、路径与时间已隐去，流程图裁去了原始事件日志，补丁和测试结果保持原样。本例不涉及生产数据、真实模型或容器验证。
 
 ![Installed console, synthetic cart example](docs/images/dashboard.png)
 ![Regression evidence for the cart patch](docs/images/repair.png)
@@ -116,4 +120,4 @@ Development checkout, after the source installation above:
 
 The project's own code is Apache-2.0. For the bundled console, see [third-party notices](src/codesentinel/THIRD_PARTY_NOTICES.txt), also installed under `codesentinel/` in the wheel. Run `python -I scripts/web_notices.py` after `npm ci` to compare those notices with the locked components. Review any changes before distributing a new build.
 
-Browser prerequisites: [Playwright guide](frontend/e2e/README.md). See [phase ledger](docs/PROGRESS.md), [review gates](docs/RELEASE_CHECKLIST.md), [contributor guide](CONTRIBUTING.md), [code of conduct](CODE_OF_CONDUCT.md) and [Apache-2.0 license](LICENSE).
+Browser prerequisites: [Playwright guide](frontend/e2e/README.md). See [verification map](docs/PROGRESS.md), [review gates](docs/RELEASE_CHECKLIST.md), [contributor guide](CONTRIBUTING.md), [code of conduct](CODE_OF_CONDUCT.md) and [Apache-2.0 license](LICENSE).

@@ -1,6 +1,6 @@
 # 使用说明
 
-适用于 CodeSentinel `0.1.0`（2026-12-28 源码树）。本文覆盖安装、配置、CLI、独立 worker、REST/Web 控制台、模型提供商、PostgreSQL、测试执行限制与排障。安装、测试和本机环境的验收记录统一见 [发布检查单](../RELEASE_CHECKLIST.md)；本文只说明代码中的公开契约与已知限制。容器部署见 [部署说明](../DEPLOYMENT.md)。
+适用于 CodeSentinel `0.1.0`。本文覆盖安装、配置、CLI、独立 worker、REST/Web 控制台、模型提供商、PostgreSQL、测试执行限制与排障。验收步骤和待验证项目见 [发布检查单](../RELEASE_CHECKLIST.md)。容器部署见 [部署说明](../DEPLOYMENT.md)。
 
 ## 目的与适用场景
 
@@ -77,7 +77,7 @@ uv run codesentinel report --task <task_id> --output codesentinel-report.md
 - 示例目录：`examples/buggy-python`（含可修复样例）、`examples/no-tests`（无测试）、`examples/clean-python`（有测试的干净项目）、`examples/multilang`（多语言与多清单）、`examples/prompt-injection`、`examples/dangerous-build`、`examples/cart`。不要在仓库的 `examples/` 上直接运行 `init`，它会写入 `codesentinel.yaml`；需要时先复制到临时目录。
 - 任何命令首次构造容器时都会初始化数据目录和数据库；`scan` 对被测项目只读，但同样会创建本地数据目录。
 - 没有配置模型提供商时，`audit` 仍会运行静态分析，`ai_audit` 阶段跳过并标记降级（degraded），任务可以正常完成。
-- 安装后的完整校验步骤和本机测试记录见 [发布检查单](../RELEASE_CHECKLIST.md)。
+- 安装后的校验步骤和适用范围见 [发布检查单](../RELEASE_CHECKLIST.md)。
 
 ## 核心用法
 
@@ -253,7 +253,7 @@ export LLM_GATEWAY_TOKEN="…"
 uv run codesentinel doctor --check-providers
 ```
 
-**真实模型验证状态（2026-12-28）：** 首次合成请求返回 HTTP 429，已降级，未重试。随后经独立授权，安装版质量 Agent 在另一条临时传输通道上完成了一次两行合成 Python 样例的真实推理，结构化输出通过校验。这不是各提供商原生直连、多角色协同或模型修复的验证。详见 [发布检查单](../RELEASE_CHECKLIST.md)。
+**如何核验模型。** 使用不含隐私的合成输入和获准的目标地址，逐项检查所选角色、返回值校验与降级状态。单次角色调用或模拟回包不能证明其他供应商、多角色推理或模型辅助修复可用。详见 [发布检查单](../RELEASE_CHECKLIST.md)。
 
 ### 独立 worker：入队、领取与恢复
 
@@ -375,10 +375,10 @@ WebSocket `/api/v1/ws/tasks/{task_id}`：先补发 `after_id` 之后最多 500 �
 
 ```bash
 uv sync --locked --extra postgres
-export CODESENTINEL_DATABASE_URL='postgresql+psycopg://user:password@db.example:5432/codesentinel'
+export CODESENTINEL_DATABASE_URL="${APP_DATABASE_URL:?Set APP_DATABASE_URL privately}"
 ```
 
-或在配置文件里写 `database_url: postgresql+psycopg://sentinel:${PG_PASSWORD}@db.example:5432/codesentinel`（`${PG_PASSWORD}` 在加载配置时展开）。需要 `psycopg` 驱动，也就是 `postgres` extra；URL 里的用户名和密码不会出现在输出里，`config`/`doctor` 将其掩码为 `postgresql+psycopg://***@host/...`，迁移与连接错误消息也做同样的脱敏。
+通过可信的秘密管理工具提供 `APP_DATABASE_URL`。也可省略上述导出步骤，在可信 YAML 中写 `database_url: ${APP_DATABASE_URL}`。变量需包含完整的 `postgresql+psycopg` 连接地址，按 URL 规则编码各部分。驱动由 `postgres` extra 提供。即使已做遮蔽，连接地址和诊断信息仍应保密。
 
 - 模式由打包在 `codesentinel.migrations` 的 Alembic 版本管理。任何入口首次构造容器时，`Database.create_all()` 会自动执行 `alembic upgrade head`；匹配冻结初始版本的未版本化旧库会被打基线标记，不兼容的库被拒绝。一般不需要手工迁移。
 - 手工执行：`uv run alembic -c alembic.ini upgrade head`（`migrations/env.py` 依次取 `CODESENTINEL_DATABASE_URL`、`Settings.load()` 解析出的 URL；`alembic.ini` 里的 `sqlalchemy.url` 只是兜底）。
@@ -474,9 +474,9 @@ CODESENTINEL_TRUSTED_FIXTURES=1 uv run codesentinel test --task <task_id>
 
 - [架构说明（中文）](ARCHITECTURE.md) · [Architecture (English)](../en/ARCHITECTURE.md)
 - [部署说明：容器与 CI](../DEPLOYMENT.md)
-- [发布检查单](../RELEASE_CHECKLIST.md) · [工程账本](../PROGRESS.md)
+- [发布检查单](../RELEASE_CHECKLIST.md) · [验证索引](../PROGRESS.md)
 - [贡献指南](../../CONTRIBUTING.md) · [安全策略](../../SECURITY.md) · [行为准则](../../CODE_OF_CONDUCT.md) · [README](../../README.md) · [许可证](../../LICENSE)
 
 ## 验证状态
 
-本文只记录源码中的公开用法与限制，不声明测试或验收通过。安装、测试、PostgreSQL/容器/真实模型等验证记录统一以 [发布检查单](../RELEASE_CHECKLIST.md) 为准。截至 2026-12-28，真实模型调用只有一次经临时传输桥返回 HTTP 429 并按设计降级，尚无成功的真实模型端到端结果；该结果不能写成通过，也不应据此重试或宣称模型链路已验证。
+本文描述公开接口，不代表已通过验收。请核对目标提交对应的 [CI 结果](https://github.com/lhsll/CodeSentinel/actions/workflows/ci.yml)，另按 [发布检查单](../RELEASE_CHECKLIST.md) 核验 CI 之外的项目。
