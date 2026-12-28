@@ -139,7 +139,11 @@ async def test_test_timeout_is_handled_as_failure(tmp_path):
 
 async def test_provider_timeout_degrades_ai_audit(tmp_path, example_project):
     async def slow_handler(reader, writer):
-        await asyncio.sleep(3)
+        try:
+            await asyncio.sleep(3)
+        finally:
+            writer.close()
+            await writer.wait_closed()
 
     server = await asyncio.start_server(slow_handler, "127.0.0.1", 0)
     port = server.sockets[0].getsockname()[1]

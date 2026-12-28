@@ -149,7 +149,11 @@ async def test_provider_timeout_maps_to_provider_timeout():
     import asyncio
 
     async def slow(reader, writer):
-        await asyncio.sleep(2)
+        try:
+            await asyncio.sleep(2)
+        finally:
+            writer.close()
+            await writer.wait_closed()
 
     server = await asyncio.start_server(slow, "127.0.0.1", 0)
     port = server.sockets[0].getsockname()[1]
