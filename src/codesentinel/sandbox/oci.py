@@ -12,13 +12,11 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, BinaryIO
+from typing import BinaryIO
 
 from codesentinel.core.errors import PolicyError
 from codesentinel.core.redaction import redact
-
-if TYPE_CHECKING:
-    from codesentinel.sandbox.runner import SandboxPolicy, SandboxResult
+from codesentinel.sandbox.types import SandboxPolicy, SandboxResult
 
 # tar stream is created by the controller. No shell, dynamic command, or dependency install.
 _BOOT = """import os,sys,tarfile
@@ -93,7 +91,6 @@ def _read(pipe: BinaryIO, buf: bytearray, limit: int) -> None:
 
 
 def run(command: list[str], root: Path, p: SandboxPolicy) -> SandboxResult:
-    from codesentinel.sandbox.runner import SandboxResult
 
     t = time.monotonic()
     name = "cs-run-" + secrets.token_hex(12)

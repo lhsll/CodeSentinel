@@ -9,7 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from codesentinel.core.enums import Language
-from codesentinel.discovery.languages import count_lines, detect_language
+from codesentinel.core.languages import count_lines, detect_language
 from codesentinel.scanner.ignore import IgnoreRules, ScopedSpec
 
 _BINARY_PROBE_BYTES = 8192

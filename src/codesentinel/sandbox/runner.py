@@ -13,63 +13,20 @@ import subprocess
 import tempfile
 import threading
 import time
-from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from codesentinel.core.config import SandboxSettings
 from codesentinel.core.errors import PolicyError, SandboxError
 from codesentinel.core.logging import get_logger
 from codesentinel.core.redaction import redact
+from codesentinel.sandbox.types import SandboxPolicy, SandboxResult
 
 log = get_logger(__name__)
 
 _FORBIDDEN_CWDS = ("/", "/etc", "/proc", "/sys", "/dev", "/root", "/boot", "/var/run")
 _FORBIDDEN_PREFIXES = ("/proc", "/sys", "/dev")
 _NETWORK_ENV = ("http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")
-
-
-@dataclass
-class SandboxPolicy:
-    cpu_seconds: int = 180
-    memory_mb: int = 1024
-    file_size_mb: int = 128
-    timeout_s: float = 300.0
-    allow_network: bool = False
-    max_output_bytes: int = 200_000
-    allowed_env: tuple[str, ...] = ("PATH", "LANG", "LC_ALL", "TERM", "HOME", "TMPDIR")
-
-    @classmethod
-    def from_settings(cls, s: SandboxSettings) -> SandboxPolicy:
-        return cls(
-            cpu_seconds=s.cpu_seconds,
-            memory_mb=s.memory_mb,
-            file_size_mb=s.file_size_mb,
-            timeout_s=s.timeout_s,
-            allow_network=s.allow_network,
-            max_output_bytes=s.max_output_bytes,
-            allowed_env=tuple(s.allowed_env),
-        )
-
-
-@dataclass
-class SandboxResult:
-    command: list[str]
-    cwd: str
-    exit_code: int | None
-    timed_out: bool
-    duration_ms: int
-    stdout: str = ""
-    stderr: str = ""
-    network_isolation: str = "none"
-    killed_reason: str | None = None
-    policy: dict[str, Any] = field(default_factory=dict)
-    changed_files: dict[str, list[str]] = field(default_factory=dict)
-
-    @property
-    def ok(self) -> bool:
-        return self.exit_code == 0 and not self.timed_out
 
 
 class SandboxRunner:
