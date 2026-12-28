@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from codesentinel.core.errors import PolicyError
+from codesentinel.core.input_policy import exclude_local_file
 from codesentinel.core.redaction import redact
 from codesentinel.sandbox.types import SandboxPolicy, SandboxResult
 
@@ -69,10 +70,15 @@ def archive(root: Path, dest: BinaryIO, limit: int) -> None:
     count = 0
     with tarfile.open(fileobj=dest, mode="w|") as stream:
         for folder, dirs, files in os.walk(root):
-            dirs[:] = [d for d in dirs if d not in {".git", ".venv", "node_modules", "__pycache__"}]
+            dirs[:] = [
+                d
+                for d in dirs
+                if not exclude_local_file(d)
+                and d not in {".git", ".venv", "node_modules", "__pycache__"}
+            ]
             for name in files:
                 path = Path(folder) / name
-                if name == ".git" or name.startswith(".env") or name.endswith((".pem", ".key")):
+                if name == ".git" or name.lower().startswith(".env") or exclude_local_file(name):
                     continue
                 if path.is_symlink() or not path.is_file():
                     raise PolicyError("non-regular sandbox input")

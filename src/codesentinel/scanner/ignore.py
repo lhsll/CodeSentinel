@@ -77,9 +77,9 @@ class IgnoreRules:
 
     def add_gitignore(self, directory: Path) -> None:
         gi = directory / ".gitignore"
-        if not gi.is_file():
-            return
         try:
+            if gi.is_symlink() or not gi.is_file() or gi.stat().st_size > 256 * 1024:
+                return
             lines = gi.read_text(encoding="utf-8", errors="replace").splitlines()
         except OSError:
             return

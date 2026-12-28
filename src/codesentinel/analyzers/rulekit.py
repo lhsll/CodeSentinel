@@ -94,18 +94,20 @@ class RuleHit:
 
 
 class RuleContext:
-    """Per-run cache so each Python file is parsed once for all rules."""
+    """A file's rules are contiguous; keep one AST, never an entire project's trees."""
 
     def __init__(self) -> None:
-        self._trees: dict[str, ast.Module | None] = {}
+        self._active: SourceFile | None = None
+        self._tree: ast.Module | None = None
 
     def tree(self, sf: SourceFile) -> ast.Module | None:
-        if sf.rel_path not in self._trees:
+        if sf is not self._active:
             try:
-                self._trees[sf.rel_path] = ast.parse(sf.read_text(), filename=sf.rel_path)
-            except (SyntaxError, ValueError):
-                self._trees[sf.rel_path] = None
-        return self._trees[sf.rel_path]
+                self._tree = ast.parse(sf.read_text(), filename=sf.rel_path)
+            except (SyntaxError, ValueError, RecursionError):
+                self._tree = None
+            self._active = sf
+        return self._tree
 
 
 class Rule(ABC):

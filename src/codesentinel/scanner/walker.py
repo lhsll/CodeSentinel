@@ -5,10 +5,11 @@ from __future__ import annotations
 import hashlib
 import os
 from dataclasses import dataclass, field
-from functools import lru_cache
 from pathlib import Path
+from stat import S_ISREG
 
 from codesentinel.core.enums import Language
+from codesentinel.core.input_policy import exclude_local_file
 from codesentinel.core.languages import count_lines, detect_language
 from codesentinel.scanner.ignore import IgnoreRules, ScopedSpec
 
@@ -26,13 +27,22 @@ class SourceFile:
     is_binary: bool = False
 
     def read_text(self) -> str:
-        return _cached_text(str(self.path), self.path.stat().st_mtime_ns, self.size)
+        data = _read_regular(self.path, self.size)
+        if self.sha256 and hashlib.sha256(data).hexdigest() != self.sha256:
+            raise OSError("source changed after inventory; rescan required")
+        return data.decode("utf-8", errors="replace").lstrip("\ufeff")
 
 
-@lru_cache(maxsize=256)
-def _cached_text(path_str: str, mtime_ns: int, size: int) -> str:
-    data = Path(path_str).read_bytes()
-    return data.decode("utf-8", errors="replace").lstrip("\ufeff")
+def _read_regular(path: Path, expected: int) -> bytes:
+    """File size and evidence are a snapshot, not permission to read arbitrary bytes."""
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not S_ISREG(info.st_mode) or info.st_size != expected:
+            raise OSError("file type or length changed during scan")
+        data = stream.read(expected + 1)
+    if len(data) != expected:
+        raise OSError("file length changed during scan")
+    return data
 
 
 @dataclass
@@ -95,7 +105,7 @@ def walk_project(
             if not (is_dir or is_file):
                 continue  # symlinks, sockets, fifos
             rel = Path(entry.path).relative_to(root).as_posix()
-            if rules.is_ignored(rel, is_dir, scoped):
+            if exclude_local_file(entry.name) or rules.is_ignored(rel, is_dir, scoped):
                 continue
             if is_dir:
                 if entry.name == ".git":
@@ -113,12 +123,10 @@ def walk_project(
                 inventory.skipped_large.append(rel)
                 continue
             try:
-                with open(entry.path, "rb") as fh:
-                    head = fh.read(_BINARY_PROBE_BYTES)
-                    if _is_binary(head):
-                        inventory.skipped_binary.append(rel)
-                        continue
-                    data = head + fh.read()
+                data = _read_regular(Path(entry.path), size)
+                if _is_binary(data[:_BINARY_PROBE_BYTES]):
+                    inventory.skipped_binary.append(rel)
+                    continue
             except OSError as exc:
                 inventory.warnings.append(f"cannot read {rel}: {exc}")
                 continue

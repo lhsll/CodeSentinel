@@ -26,6 +26,7 @@ from pathlib import Path
 
 from codesentinel.core.errors import GitError, SandboxError
 from codesentinel.core.gitinfo import inspect_working_tree, trusted_git_env
+from codesentinel.core.input_policy import exclude_local_file
 from codesentinel.core.logging import get_logger
 from codesentinel.core.redaction import redact
 
@@ -52,23 +53,6 @@ _EXCLUDED_NAMES = frozenset(
         "htmlcov",
     }
 )
-_SENSITIVE_NAMES = frozenset(
-    {
-        ".env",
-        ".npmrc",
-        ".netrc",
-        ".git-credentials",
-        ".htpasswd",
-        ".pypirc",
-        "id_rsa",
-        "id_dsa",
-        "id_ecdsa",
-        "id_ed25519",
-    }
-)
-_SENSITIVE_PREFIXES = (".env.",)
-_SENSITIVE_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".jks", ".keystore")
-
 _MAX_SHADOW_BYTES = 300 * 1024 * 1024
 MAX_DIRTY_FILES = 200
 
@@ -144,15 +128,6 @@ class _CopyReport:
     skipped_unreadable: int = 0
 
 
-def _is_sensitive(name: str) -> bool:
-    lowered = name.lower()
-    return (
-        lowered in _SENSITIVE_NAMES
-        or lowered.startswith(_SENSITIVE_PREFIXES)
-        or lowered.endswith(_SENSITIVE_SUFFIXES)
-    )
-
-
 def _skip_note(report: _CopyReport) -> str | None:
     parts: list[str] = []
     if report.skipped_symlinks:
@@ -178,7 +153,7 @@ def _copy_working_tree(root: Path, dest: Path) -> _CopyReport:
         relative = current.relative_to(root)
         kept_dirs: list[str] = []
         for name in sorted(dirnames):
-            if name in _EXCLUDED_NAMES:
+            if name in _EXCLUDED_NAMES or exclude_local_file(name):
                 continue
             if (current / name).is_symlink():
                 report.skipped_symlinks += 1
@@ -189,7 +164,7 @@ def _copy_working_tree(root: Path, dest: Path) -> _CopyReport:
             if name in _EXCLUDED_NAMES:
                 continue
             entry = current / name
-            if _is_sensitive(name):
+            if exclude_local_file(name):
                 report.skipped_sensitive += 1
                 continue
             try:
