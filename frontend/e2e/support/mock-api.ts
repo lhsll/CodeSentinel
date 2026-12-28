@@ -94,7 +94,8 @@ export async function installFixtures(page: Page, options: FixtureOptions = {}) 
 
     if (path === '/api/v1/config' && method === 'PUT') {
       const body = request.postDataJSON() as { key: string; value: unknown }
-      if (body.key === 'audit.max_findings') state.config.audit = { ...state.config.audit, max_findings: body.value as number }
+      if (body.key !== 'audit.max_files') return json(route, { error: { code: 'config_error', message: 'fixture: field is locked' } }, 400)
+      state.config.audit = { ...state.config.audit, max_files: body.value as number }
       return json(route, state.config)
     }
     if (path === '/api/v1/config') return json(route, state.config)

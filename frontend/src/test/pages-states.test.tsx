@@ -60,7 +60,7 @@ function mockApi(handler?: Handler) {
     if (url.includes('/api/v1/reports')) return jsonResponse(page([reportFixture]))
     if (url.includes('/api/v1/config') && init?.method === 'PUT') {
       const body = JSON.parse(String(init.body)) as { key: string; value: unknown }
-      const updated = { ...configFixture, audit: { ...configFixture.audit, max_findings: body.key === 'audit.max_findings' ? body.value : configFixture.audit.max_findings } }
+      const updated = { ...configFixture, audit: { ...configFixture.audit, max_files: body.key === 'audit.max_files' ? body.value : configFixture.audit.max_files } }
       return jsonResponse(updated)
     }
     if (url.includes('/api/v1/config')) return jsonResponse(configFixture)
@@ -355,23 +355,41 @@ describe('Settings page', () => {
     const fetchMock = mockApi()
     const user = userEvent.setup()
     renderWithRouter(<SettingsPage />)
-    const input = await screen.findByLabelText('max_findings')
+    const input = await screen.findByLabelText('max_files')
     expect(input).toHaveValue('100')
     await user.clear(input)
     await user.type(input, 'abc')
-    await user.click(screen.getByRole('button', { name: 'Save max_findings' }))
+    await user.click(screen.getByRole('button', { name: 'Save max_files' }))
     expect(await screen.findByText('Expected a number')).toBeInTheDocument()
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
     await user.clear(input)
     await user.type(input, '55')
-    await user.click(screen.getByRole('button', { name: 'Save max_findings' }))
+    await user.click(screen.getByRole('button', { name: 'Save max_files' }))
     expect(await screen.findByText('saved')).toBeInTheDocument()
     const putCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')
     expect(putCall).toBeTruthy()
-    expect(JSON.parse(String(putCall![1]!.body))).toEqual({ key: 'audit.max_findings', value: 55 })
+    expect(JSON.parse(String(putCall![1]!.body))).toEqual({ key: 'audit.max_files', value: 55 })
     await user.click(screen.getByRole('button', { name: 'Run doctor' }))
     expect(await screen.findByText('fixture database reachable')).toBeInTheDocument()
     expect(screen.getByText('sandbox')).toBeInTheDocument()
+  })
+
+  it('respects policy locks and runs offline diagnostics unless explicitly opted in', async () => {
+    const fetchMock = mockApi()
+    const user = userEvent.setup()
+    renderWithRouter(<SettingsPage />)
+    expect(await screen.findByLabelText('allow_network')).toBeDisabled()
+    expect(screen.getByLabelText('require_review')).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Save run_tests' })).toBeNull()
+    const box = screen.getByLabelText(/Contact model providers/)
+    expect(box).not.toBeChecked()
+    await user.click(screen.getByRole('button', { name: 'Run doctor' }))
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('check_providers=false'))).toBe(true)
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('check_providers=true'))).toBe(false)
+    await user.click(box)
+    await user.click(screen.getByRole('button', { name: 'Run doctor' }))
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('check_providers=true'))).toBe(true)
+    expect(box).not.toBeChecked()
   })
 
   it('shows config load errors with retry', async () => {

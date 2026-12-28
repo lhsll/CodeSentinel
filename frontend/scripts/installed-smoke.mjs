@@ -121,6 +121,21 @@ try {
   await page.getByRole('table',{name:'Agent executions'}).waitFor()
   await page.goto(base+'/settings')
   await page.getByRole('heading',{name:'Settings',exact:true}).first().waitFor()
+  await page.getByText('~/.config/codesentinel/config.yaml').waitFor()
+  assert.equal(await page.getByLabel('allow_network',{exact:true}).isDisabled(),true)
+  const cap = page.getByLabel('max_files',{exact:true})
+  await cap.fill('500')
+  await page.getByRole('button',{name:'Save max_files',exact:true}).click()
+  await page.getByText('saved',{exact:true}).first().waitFor()
+  assert.equal((await get('config')).audit.max_files,500)
+  await page.reload()
+  await cap.waitFor()
+  assert.equal(await cap.inputValue(),'500')
+  const doctor = page.waitForResponse(r => r.url().includes('/api/v1/doctor?'))
+  await page.getByRole('button',{name:'Run doctor'}).click()
+  const response = await doctor
+  assert.equal(new URL(response.url()).searchParams.get('check_providers'),'false')
+  assert.equal(response.status(),200)
   await page.goto(base+'/')
   await page.getByText(/Findings trend/).waitFor()
   await page.getByText('Mutable default argument',{exact:true}).first().waitFor()
@@ -136,7 +151,7 @@ try {
   const result={version:health.version,chrome:browser.version(),backend:'installed wheel',sample:'examples/cart (trusted, synthetic)',
     task:key,static_only:true,stage_records:task.workflow.stages.length,websocket_event_ids:frames.size,
     rule:item.rule_id,status:item.status,tests:repair.tests.map(({kind,passed,failed,exit_code})=>({kind,passed,failed,exit_code})),
-    checked:['8 pages', 'REST', 'WS', 'CLI status', 'JSON download', 'Markdown diff', 'Git HEAD + clean status + file hashes', 'worktree cleanup']}
+    checked:['8 pages', 'REST', 'WS', 'CLI status', 'JSON download', 'Markdown diff', 'Git HEAD + clean status + file hashes', 'worktree cleanup', 'settings save + reload', 'local doctor', 'protected policy fields']}
   writeFileSync(join(dir,'smoke.json'),JSON.stringify(result,null,2)+'\n')
   writeFileSync(join(dir,'cart.patch'),repair.patches[0].content)
   writeFileSync(join(dir,'cart-report.md'),report.markdown)

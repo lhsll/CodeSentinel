@@ -4,6 +4,12 @@ import type { AppConfig, DoctorReport } from '../api/types'
 import { Card, ErrorState, KeyValue, LoadingState, StatusBadge, TableRegion } from '../components/ui'
 import { useApi } from '../hooks/useApi'
 
+// Presentation mirrors the server's hard policy. The API remains authoritative.
+const LOCKED = new Set([
+  'sandbox.allowed_env', 'sandbox.allow_network', 'sandbox.require_network_isolation',
+  'repair.require_review', 'repair.allow_ai_patches', 'repair.run_tests',
+])
+
 const SECTIONS: Array<{ key: 'audit' | 'repair' | 'sandbox' | 'workflow'; title: string }> = [
   { key: 'audit', title: 'Audit policy' },
   { key: 'repair', title: 'Repair policy' },
@@ -13,15 +19,17 @@ const SECTIONS: Array<{ key: 'audit' | 'repair' | 'sandbox' | 'workflow'; title:
 
 function Field({ sectionKey, field, value, onSave }: { sectionKey: string; field: string; value: unknown; onSave: (key: string, value: unknown) => Promise<void> }) {
   const [draft, setDraft] = useState(typeof value === 'object' ? JSON.stringify(value) : String(value))
+  const locked = LOCKED.has(`${sectionKey}.${field}`)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
   useEffect(() => {
     setDraft(typeof value === 'object' ? JSON.stringify(value) : String(value))
-    setSaved(false)
+    setError(null)
   }, [value])
 
   const commit = async () => {
+    if (locked || saving) return
     setSaving(true)
     setError(null)
     setSaved(false)
@@ -29,7 +37,7 @@ function Field({ sectionKey, field, value, onSave }: { sectionKey: string; field
     if (typeof value === 'boolean') parsed = draft === 'true'
     else if (typeof value === 'number') {
       const num = Number(draft)
-      if (draft.trim() === '' || Number.isNaN(num)) {
+      if (draft.trim() === '' || !Number.isFinite(num)) {
         setError('Expected a number')
         setSaving(false)
         return
@@ -38,6 +46,7 @@ function Field({ sectionKey, field, value, onSave }: { sectionKey: string; field
     } else if (Array.isArray(value) || (typeof value === 'object' && value !== null)) {
       try {
         parsed = JSON.parse(draft)
+        if (Array.isArray(value) && !Array.isArray(parsed)) throw new Error('Expected array')
       } catch {
         setError(Array.isArray(value) ? 'Expected a JSON array, e.g. ["CS-B022"]' : 'Expected valid JSON')
         setSaving(false)
@@ -60,7 +69,7 @@ function Field({ sectionKey, field, value, onSave }: { sectionKey: string; field
     <div className="grid gap-1 py-2 sm:grid-cols-[220px_1fr_auto] sm:items-center sm:gap-3">
       <label className="text-sm text-slate-300" htmlFor={id}>{field}</label>
       {typeof value === 'boolean' ? (
-        <select id={id} className="input" value={draft} onChange={(e) => { setDraft(e.target.value); setSaved(false) }}>
+        <select disabled={locked || saving} id={id} className="input" value={draft} onChange={(e) => { setDraft(e.target.value); setSaved(false) }}>
           <option value="true">true</option>
           <option value="false">false</option>
         </select>
@@ -68,6 +77,7 @@ function Field({ sectionKey, field, value, onSave }: { sectionKey: string; field
         <input
           id={id}
           className="input font-mono text-xs"
+          disabled={locked || saving}
           inputMode={typeof value === 'number' ? 'decimal' : undefined}
           value={draft}
           onChange={(e) => { setDraft(e.target.value); setSaved(false) }}
@@ -76,7 +86,9 @@ function Field({ sectionKey, field, value, onSave }: { sectionKey: string; field
         />
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="btn-ghost" onClick={commit} disabled={saving} aria-label={`Save ${field}`}>{saving ? 'Saving…' : 'Save'}</button>
+        {locked ? <span className="text-xs text-slate-400">Read only</span> : (
+          <button type="button" className="btn-ghost" onClick={commit} disabled={saving} aria-label={`Save ${field}`}>{saving ? 'Saving…' : 'Save'}</button>
+        )}
         {saved && <span className="text-xs text-emerald-400" role="status">saved</span>}
         {error && <span id={errorId} className="text-xs text-rose-300" role="alert">{error}</span>}
       </div>
@@ -89,6 +101,7 @@ export function SettingsPage() {
   const providers = useApi(() => api.providers(), [])
   const [doctor, setDoctor] = useState<DoctorReport | null>(null)
   const [doctorError, setDoctorError] = useState<string | null>(null)
+  const [probe, setProbe] = useState(false)
   const [doctorBusy, setDoctorBusy] = useState(false)
 
   const save = async (key: string, value: unknown) => {
@@ -100,7 +113,8 @@ export function SettingsPage() {
     setDoctorBusy(true)
     setDoctorError(null)
     try {
-      setDoctor(await api.doctor(true))
+      setProbe(false)
+      setDoctor(await api.doctor(probe))
     } catch (err) {
       setDoctorError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -124,7 +138,7 @@ export function SettingsPage() {
             {providers.error && <ErrorState message={providers.error} onRetry={providers.reload} />}
             {config.data.models.providers.length === 0 ? (
               <p className="text-sm text-slate-400">
-                No model provider configured — CodeSentinel runs in static-only (degraded) mode. Add providers in <span className="font-mono">codesentinel.yaml</span> and set API keys through environment variables (never committed).
+                No model provider configured — CodeSentinel runs in static-only (degraded) mode. Use a trusted config outside the project, e.g. <code className="break-all">~/.config/codesentinel/config.yaml</code>, reference keys through environment variables, then restart the service.
               </p>
             ) : (
               <TableRegion label="Model providers">
@@ -181,6 +195,12 @@ export function SettingsPage() {
       )}
 
       <Card title="Diagnostics" actions={<button type="button" className="btn-primary" onClick={runDoctor} disabled={doctorBusy}>{doctorBusy ? 'Checking…' : 'Run doctor'}</button>}>
+        {config.data && config.data.models.providers.length > 0 && (
+          <label className="mb-3 flex min-h-11 items-center gap-3 text-sm text-slate-300">
+            <input type="checkbox" checked={probe} onChange={(e) => setProbe(e.currentTarget.checked)} disabled={doctorBusy} />
+            Contact model providers for this run (sends configured authentication to their endpoints)
+          </label>
+        )}
         {doctorError && <ErrorState message={doctorError} />}
         {doctor && (
           <TableRegion label="Diagnostics checks">
@@ -206,7 +226,7 @@ export function SettingsPage() {
             </table>
           </TableRegion>
         )}
-        {!doctor && !doctorError && <p className="text-sm text-slate-500">Run diagnostics to check Python, database, analyzers, sandbox and providers.</p>}
+        {!doctor && !doctorError && <p className="text-sm text-slate-500">Local checks by default: Python, database, analyzers, sandbox and provider configuration.</p>}
       </Card>
     </div>
   )

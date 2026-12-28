@@ -269,10 +269,10 @@ export const config = {
     providers: [{ id: 'fixture-provider', type: 'openai_compatible', model: 'fixture-model', base_url: 'http://127.0.0.1:9', api_key_set: true, enabled: true }],
     routing: {},
   },
-  audit: { max_findings: 100, batch_size: 3 },
-  repair: { max_attempts: 2, auto_apply: false },
-  sandbox: { timeout_seconds: 30 },
-  workflow: { allow_degraded: true },
+  audit: { max_files: 100, max_ai_files: 3 },
+  repair: { max_attempts_per_finding: 2, run_tests: true, require_review: true },
+  sandbox: { timeout_s: 30, allow_network: false },
+  workflow: { max_stage_retries: 1 },
   runtime_overrides: {},
 }
 

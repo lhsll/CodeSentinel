@@ -5,8 +5,9 @@ Fixed, repeatable browser regression for the eight CodeSentinel frontend pages.
 ## What it does
 
 - Serves the **built frontend** from `dist/` with `vite preview` on `127.0.0.1:4173`.
-- Intercepts **every** `/api/v1/**` request inside the browser with `page.route` and answers from
-  fixed local fixtures in `e2e/fixtures.ts` (`e2e/support/mock-api.ts`).
+- Routes browser API requests through `page.route` and local fixtures in `e2e/fixtures.ts`
+  (`e2e/support/mock-api.ts`). Downloads bypassing browser routing use the separate loopback
+  fixture service on port 8767. The installed-wheel suite is a different, live backend test.
 - Answer headers include `X-Fixture-Data: true`; every entity is labelled `[FIXTURE]` / `fixture-*`.
   **These are static local samples, not a live API and not real backend results.** No account,
   credentials, production API or backend process is used.
@@ -21,7 +22,8 @@ Fixed, repeatable browser regression for the eight CodeSentinel frontend pages.
 ```bash
 # from frontend/
 npm run build
-PLAYWRIGHT_BROWSERS_PATH=/home/minis/.cache/ms-playwright npx playwright install chromium-headless-shell
+npm run typecheck
+npx --no-install playwright install chromium-headless-shell
 npm run test:e2e
 ```
 
