@@ -55,6 +55,7 @@ class ProcessedFinding:
     validation: dict[str, Any] = field(default_factory=dict)
     severity_rationale: str = ""
     sources: list[str] = field(default_factory=list)
+    record_id: str | None = None  # preserve the winning row across validation and resume
 
     @property
     def confidence(self) -> float:
@@ -86,6 +87,8 @@ def validate_findings(
     files = {f.rel_path: f for f in inventory.files}
     accepted: list[ProcessedFinding] = []
     rejected: list[dict[str, Any]] = []
+    last_path: str | None = None
+    lines: list[str] = []
     for draft in drafts:
         path = draft.location.path
         sf = files.get(path)
@@ -99,8 +102,9 @@ def validate_findings(
                 }
             )
             continue
-        text = sf.read_text()
-        lines = text.splitlines()
+        if last_path != path:
+            lines = sf.read_text().splitlines()
+            last_path = path
         if not lines:
             rejected.append(
                 {
@@ -113,29 +117,40 @@ def validate_findings(
             continue
         line_no = min(max(1, draft.location.line), len(lines))
         actual = lines[line_no - 1]
-        if draft.location.line != line_no:
+        clamped = draft.location.line != line_no
+        if clamped:
             draft.location.line = line_no
         snippet_matches: bool | None = None
-        if draft.snippet:
-            snippet_matches = _norm(draft.snippet) in _norm(actual) or _norm(actual) in _norm(
-                draft.snippet
-            )
-            if snippet_matches and not draft.snippet.strip():
-                snippet_matches = True
+        if draft.snippet is not None:
+            cited = _norm(draft.snippet)
+            source = _norm(actual)
+            snippet_matches = bool(cited and source and (cited in source or source in cited))
         method = draft.validation_method
         notes: list[str] = []
-        if method in (ValidationMethod.STATIC_AST, ValidationMethod.STATIC_TOOL):
+        if clamped:
+            level = "line_adjusted"
+            verified = False
+            notes.append("out-of-range line adjusted for display only; recheck required")
+        elif draft.model_proposed and method is not ValidationMethod.MODEL_REVIEW:
+            level = "unverified"
+            verified = False
+            notes.append("model proposal cannot claim independent evidence")
+        elif method in (ValidationMethod.STATIC_AST, ValidationMethod.STATIC_TOOL):
             level = "static_verified"
             verified = True
             if snippet_matches is False:
-                notes.append(
-                    "snippet differs from current line content (file changed since analysis?)"
-                )
+                level = "unverified"
+                verified = False
+                notes.append("snippet differs from current line content")
         elif method is ValidationMethod.STATIC_PATTERN:
             if snippet_matches is False:
                 level = "unverified"
                 verified = False
                 notes.append("pattern snippet no longer matches the cited line")
+            elif snippet_matches is None or any("pattern" in ev.data for ev in draft.evidence):
+                level = "pattern_candidate"
+                verified = False
+                notes.append("text match only; intent and execution require review")
             else:
                 level = "pattern_verified"
                 verified = True
@@ -172,6 +187,8 @@ def validate_findings(
             "notes": notes,
             "snippet_matches": snippet_matches,
             "line_count": len(lines),
+            "source_sha256": sf.sha256,
+            "source_bytes": sf.size,
             "checked_at": None,
         }
         accepted.append(
@@ -203,10 +220,10 @@ def _similar(a: FindingDraft, b: FindingDraft) -> bool:
         return True
     if a.location.path != b.location.path or a.category is not b.category:
         return False
-    if abs(a.location.line - b.location.line) > 2:
+    if a.location.line != b.location.line:
         return False
     if a.rule_id == b.rule_id:
-        return True
+        return a.location.column == b.location.column
     ta, tb = _tokens(a.title), _tokens(b.title)
     if not ta or not tb:
         return False
@@ -219,17 +236,16 @@ def deduplicate_findings(
     """Merge findings that describe the same problem, keeping the strongest evidence."""
     kept: list[ProcessedFinding] = []
     duplicates: list[dict[str, Any]] = []
+    sites: dict[tuple[str, int], list[int]] = {}
     for item in findings:
-        match: ProcessedFinding | None = None
-        for existing in kept:
-            if existing.draft.fingerprint() == item.draft.fingerprint() or _similar(
-                existing.draft, item.draft
-            ):
-                match = existing
-                break
-        if match is None:
+        location = item.draft.location
+        slots = sites.setdefault((location.path, location.line), [])
+        slot = next((i for i in slots if _similar(kept[i].draft, item.draft)), None)
+        if slot is None:
+            slots.append(len(kept))
             kept.append(item)
             continue
+        match = kept[slot]
 
         # Merge into the stronger finding (verified > confidence > severity).
         def strength(pf: ProcessedFinding) -> tuple[int, float, int]:
@@ -246,7 +262,7 @@ def deduplicate_findings(
         if winner.status != "confirmed" and loser.verified:
             winner.status = "confirmed"
         if winner is not match:
-            kept[kept.index(match)] = winner
+            kept[slot] = winner
         duplicates.append(
             {
                 "merged_rule_id": loser.draft.rule_id,

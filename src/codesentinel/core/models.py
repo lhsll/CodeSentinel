@@ -62,9 +62,11 @@ class FindingDraft(BaseModel):
 
     def fingerprint(self) -> str:
         """Stable identity used for deduplication across analyzers and agents."""
-        rule_family = self.rule_id.split(":")[0]
-        raw = f"{self.location.path}|{rule_family}|{self.location.line // 3}|{self.category}"
-        return hashlib.sha256(raw.encode()).hexdigest()[:16]
+        # Same-line hits at different columns and neighboring lines are distinct.
+        # Include the entire rule id: a colon can delimit a rule's own subtype.
+        site = self.location
+        key = (site.path, self.rule_id, site.line, site.column, self.category.value)
+        return hashlib.sha256(repr(key).encode()).hexdigest()[:16]
 
 
 class LanguageStat(BaseModel):

@@ -66,7 +66,15 @@ class RuleHit:
             )
         ]
         if self.evidence:
-            evidence.append(Evidence(kind="ast", description="rule evidence", data=self.evidence))
+            evidence.append(
+                Evidence(
+                    kind="code"
+                    if meta.validation_method == ValidationMethod.STATIC_PATTERN
+                    else "ast",
+                    description="rule evidence",
+                    data=self.evidence,
+                )
+            )
         return FindingDraft(
             rule_id=meta.id,
             title=meta.title,
@@ -178,16 +186,26 @@ class PatternRule(Rule):
         if self._file_filter and not self._file_filter(sf):
             return []
         hits: list[RuleHit] = []
+        cursor, line, start = 0, 1, 0
+        comment_line = 0
+        lines: list[str] | None = None
+        # Move forward once rather than recounting all prior lines for every hit.
         for m in self._regex.finditer(text):
-            line = text.count("\n", 0, m.start()) + 1
-            if self._skip_comments and _is_comment_line(text, line):
+            line += text.count("\n", cursor, m.start())
+            start = max(start, text.rfind("\n", cursor, m.start()) + 1)
+            cursor = m.start()
+            if self._skip_comments and (line == comment_line or _COMMENT.match(text, start)):
+                comment_line = line
                 continue
             if self._hit_filter and not self._hit_filter(m, text, sf):
                 continue
+            if lines is None:
+                lines = text.split("\n")
             hits.append(
                 RuleHit(
                     line=line,
-                    column=m.start() - (text.rfind("\n", 0, m.start()) + 1),
+                    column=m.start() - start,
+                    snippet=lines[line - 1].strip()[:MAX_SNIPPET],
                     message=self._message.format(match=m.group(0)[:80]),
                     impact=self._impact,
                     root_cause=self._root_cause,
@@ -197,12 +215,7 @@ class PatternRule(Rule):
         return hits
 
 
-def _is_comment_line(text: str, line: int) -> bool:
-    lines = text.splitlines()
-    if 1 <= line <= len(lines):
-        stripped = lines[line - 1].lstrip()
-        return stripped.startswith(("#", "//", "/*", "*", "--"))
-    return False
+_COMMENT = re.compile(r"[ \t]*(?:#|//|/\*|\*|--)")
 
 
 # ---- AST helpers ---------------------------------------------------------

@@ -272,19 +272,21 @@ PATTERN_RULES: list[Rule] = [
         ),
         r"\b(?:if|while)\s*\(\s*[A-Za-z_$][\w$.]*\s*=(?!=)",
         "Assignment inside a condition; likely meant '=='/'==='.",
+        skip_comments=True,
     ),
     PatternRule(
         _meta(
             "CS-B102",
             "Comparison with NaN",
             Severity.P3,
-            "NaN is never equal to anything, including itself; comparisons always return false.",
+            "For numeric NaN, equality is false and inequality is true, even against NaN.",
             "Use Number.isNaN(x) / !Number.isNaN(x).",
             languages=(Language.JAVASCRIPT, Language.TYPESCRIPT),
             confidence=0.85,
         ),
         r"[!=]==?\s*NaN\b|\bNaN\s*[!=]==?",
-        "Comparison with NaN is always false; use Number.isNaN().",
+        "For numeric NaN, equality is false and inequality is true; check Number.isNaN().",
+        skip_comments=True,
     ),
     PatternRule(
         _meta(
@@ -298,6 +300,7 @@ PATTERN_RULES: list[Rule] = [
         ),
         r"\.forEach\(\s*async\b",
         "async callback passed to forEach: the returned promises are not awaited.",
+        skip_comments=True,
     ),
     PatternRule(
         _meta(
@@ -311,6 +314,7 @@ PATTERN_RULES: list[Rule] = [
         ),
         r"\bif\s*\([^)]*==\s*\"",
         "String compared with '==' in Java; use .equals().",
+        skip_comments=True,
     ),
 ]
 

@@ -228,6 +228,7 @@ class RepairService:
             if row.category == FindingCategory.ARCHITECTURE.value:
                 raise ValidationError("architecture findings are advisory and not auto-repaired")
             draft = draft_from_row(row)
+            snapshot = dict(row.validation_json or {})
             root = Path(project.root_path)
             profile = project.profile_json or {}
             if not container.settings.repair.enabled:
@@ -317,6 +318,7 @@ class RepairService:
             test_command=test_command,
             on_attempt=persist,
             previous_count=used,
+            snapshot=snapshot,
         )
         with container.db.session() as s:
             frepo = FindingRepository(s)

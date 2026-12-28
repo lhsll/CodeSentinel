@@ -17,6 +17,7 @@ from codesentinel.core.models import FindingDraft
 from codesentinel.repair.patch import (
     apply_patch,
 )
+from codesentinel.repair.policy import checked_source
 from codesentinel.storage.repositories import (
     FindingRepository,
 )
@@ -52,11 +53,7 @@ class ReviewSteps(RepairSteps):
                     self._drop_worktree(state["finding_id"])
                     rejected += 1
                     continue
-            before_text = (
-                (ctx.root / draft.location.path).read_text(encoding="utf-8", errors="replace")
-                if (ctx.root / draft.location.path).is_file()
-                else ""
-            )
+            before_text = checked_source(ctx.root / draft.location.path, state["snapshot"])
             after_path = wt.path / draft.location.path
             after_text = (
                 after_path.read_text(encoding="utf-8", errors="replace")

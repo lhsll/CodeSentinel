@@ -212,6 +212,15 @@ class AnalysisSteps(StageBase):
         result = ctx.container.analyzers.run(scan_ctx)
         ctx.raw_drafts = result.findings
         summary = result.summary()
+        failed = [s.name for s in result.stats if s.error]
+        if failed:
+            ctx.degraded = True
+            ctx.notes.append("Incomplete analysis: " + ", ".join(failed))
+            summary["degraded"] = True
+            if not any(s.ran for s in result.stats):
+                return StageResult(
+                    status=StageStatus.FAILED, summary=summary, error="No analyzer completed"
+                )
         return StageResult(
             status=StageStatus.SUCCEEDED,
             summary=summary,

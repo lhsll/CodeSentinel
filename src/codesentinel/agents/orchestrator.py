@@ -146,6 +146,8 @@ class OrchestratorAgent(BaseAgent):
                         for f in merged
                         if f.location.path == candidate.location.path
                         and f.category is candidate.category
+                        and f.rule_id != candidate.rule_id
+                        and f.title.casefold().strip() == candidate.title.casefold().strip()
                         and abs(f.location.line - candidate.location.line) <= 3
                     ),
                     None,

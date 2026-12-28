@@ -23,7 +23,7 @@ from codesentinel.repair.patch import (
     make_unified_diff,
     normalize_diff,
 )
-from codesentinel.repair.policy import eligible
+from codesentinel.repair.policy import checked_source, eligible
 from codesentinel.repair.strategies import apply_strategy, get_strategy
 from codesentinel.repair.worktree import Worktree
 from codesentinel.storage.models import (
@@ -77,6 +77,7 @@ class RepairSteps(StageBase):
                 "fingerprint": row.fingerprint,
                 "status": row.status,
                 "draft": draft_from_finding_row(row),
+                "snapshot": dict(row.validation_json or {}),
                 "attempt_id": attempt.id if attempt is not None else None,
                 "attempt_status": attempt.status if attempt is not None else None,
                 "attempt_error": attempt.error if attempt is not None else None,
@@ -123,6 +124,7 @@ class RepairSteps(StageBase):
             self.ctx.root, self.ctx.task_id, f"{state['fingerprint']}-r{round_no}"
         )
         self.ctx.worktrees[finding_id] = wt
+        checked_source(wt.path / state["draft"].location.path, state["snapshot"])
         if state.get("attempt_id"):
             self._update_attempt(state["attempt_id"], worktree_path=str(wt.path))
         return wt
@@ -206,7 +208,7 @@ class RepairSteps(StageBase):
             ):
                 skipped += 1
                 continue
-            before_text = target.read_text(encoding="utf-8", errors="replace")
+            before_text = checked_source(target, state["snapshot"])
             with ctx.db.session() as s:
                 prev = RepairRepository(s).list_attempts(finding_id=state["finding_id"])
                 feedback = [

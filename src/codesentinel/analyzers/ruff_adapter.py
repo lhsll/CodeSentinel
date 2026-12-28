@@ -85,15 +85,16 @@ class RuffAdapter(AnalyzerAdapter):
             env=env,
             check=False,
         )
-        if not proc.stdout.strip():
-            return []
-        try:
-            items = json.loads(proc.stdout)
-        except json.JSONDecodeError:
-            return []
+        if proc.returncode != 0:
+            raise RuntimeError("ruff did not complete")
+        items = json.loads(proc.stdout)
+        if not isinstance(items, list):
+            raise ValueError("invalid ruff diagnostics")
         findings: list[FindingDraft] = []
         root = str(ctx.root)
-        for item in items if isinstance(items, list) else []:
+        for item in items:
+            if not isinstance(item, dict) or not item.get("filename") or not item.get("location"):
+                raise ValueError("missing ruff location")
             code = str(item.get("code") or "RUF")
             if code in _SKIP_EXACT or code.startswith(_SKIP_PREFIXES):
                 continue

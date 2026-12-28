@@ -31,8 +31,16 @@ from codesentinel.workflow.stage_base import StageResult
 class EvidenceSteps(AnalysisSteps):
     async def _stage_finding_validation(self, key: str) -> StageResult:
         ctx = self.ctx
+        # A complete batch may already be committed even though its stage checkpoint
+        # is missing. Never reacquire, overwrite, or re-emit those records on replay.
+        restored = self._load_processed()
+        if restored:
+            ctx.processed = restored
+            return self._evidence_receipt(restored, [], replay=True)
         if ctx.raw_drafts is None:
-            await self._stage_static_analysis("static_analysis")
+            scan = await self._stage_static_analysis("static_analysis")
+            if not scan.ok:
+                return scan
         if not ctx.ai_drafts:
             saved = ctx.checkpoints.get("ai_audit", {}).get("data", {}).get("ai_drafts", [])
             ctx.ai_drafts = [FindingDraft.model_validate(d) for d in saved]
@@ -45,7 +53,6 @@ class EvidenceSteps(AnalysisSteps):
         processed, rejected = validate_findings(
             drafts, ctx.ensure_inventory(), test_patterns=ctx.settings.audit.test_file_patterns
         )
-        finding_ids: dict[str, str] = {}
         pending_events: list[dict[str, Any]] = []
         with ctx.db.session() as s:
             repo = FindingRepository(s)
@@ -83,6 +90,7 @@ class EvidenceSteps(AnalysisSteps):
                     model_proposed=draft.model_proposed,
                 )
                 repo.add(row)
+                item.record_id = row.id
                 repo.add_history(
                     row.id,
                     None,
@@ -90,7 +98,6 @@ class EvidenceSteps(AnalysisSteps):
                     f"detected by {draft.source} ({draft.rule_id})",
                     "analyzer",
                 )
-                finding_ids[fp] = row.id
                 pending_events.append(
                     {
                         "finding_id": row.id,
@@ -106,9 +113,17 @@ class EvidenceSteps(AnalysisSteps):
         for payload in pending_events:
             ctx.emit(EventType.FINDING_CREATED, payload)
         ctx.processed = processed
+        return self._evidence_receipt(processed, rejected)
+
+    @staticmethod
+    def _evidence_receipt(
+        processed: list[ProcessedFinding], rejected: list[dict[str, Any]], *, replay: bool = False
+    ) -> StageResult:
+        finding_ids = {item.draft.fingerprint(): item.record_id for item in processed}
         summary = {
             "accepted": len(processed),
-            "rejected": len(rejected),
+            "replayed": replay,
+            "rejected": None if replay else len(rejected),
             "verified": sum(1 for p in processed if p.verified),
             "model_proposed": sum(1 for p in processed if p.draft.model_proposed),
             "rejected_samples": rejected[:10],
@@ -124,18 +139,21 @@ class EvidenceSteps(AnalysisSteps):
         if not ctx.processed:
             ctx.processed = self._load_processed()
         kept, duplicates = deduplicate_findings(ctx.processed)
-        kept_fps = {k.draft.fingerprint() for k in kept}
         with ctx.db.session() as s:
             repo = FindingRepository(s)
-            rows = repo.all_for_task(ctx.task_id)
-            by_fp = {r.fingerprint: r for r in rows}
-            for fp, row in by_fp.items():
-                if fp not in kept_fps:
+            by_id = {r.id: r for r in repo.all_for_task(ctx.task_id)}
+            winners = {item.record_id for item in kept}
+            if None in winners or not winners.issubset(by_id):
+                raise ValueError("Evidence record missing during consolidation")
+            for row in by_id.values():
+                if row.id not in winners:
+                    if row.status != FindingStatus.DETECTED or row.repairs:
+                        raise ValueError("Cannot consolidate a finding with subsequent actions")
                     s.delete(row)
             for item in kept:
-                kept_row = by_fp.get(item.draft.fingerprint())
-                if kept_row is None:
-                    continue
+                assert item.record_id is not None
+                kept_row = by_id[item.record_id]
+                kept_row.fingerprint = item.draft.fingerprint()
                 kept_row.confidence = item.draft.confidence
                 kept_row.tags = item.draft.tags
                 kept_row.evidence_json = [e.model_dump(mode="json") for e in item.draft.evidence]
@@ -162,6 +180,7 @@ class EvidenceSteps(AnalysisSteps):
                 out.append(
                     ProcessedFinding(
                         draft=draft,
+                        record_id=row.id,
                         verified=bool(row.verified),
                         status=row.status,
                         validation=validation,
@@ -179,7 +198,9 @@ class EvidenceSteps(AnalysisSteps):
         pending_events: list[dict[str, Any]] = []
         with ctx.db.session() as s:
             repo = FindingRepository(s)
-            rows = {r.fingerprint: r for r in repo.all_for_task(ctx.task_id)}
+            rows = {
+                draft_from_finding_row(r).fingerprint(): r for r in repo.all_for_task(ctx.task_id)
+            }
             for item in ctx.processed:
                 rationale = assess_severity(
                     item, test_patterns=ctx.settings.audit.test_file_patterns
@@ -203,7 +224,7 @@ class EvidenceSteps(AnalysisSteps):
                         repo,
                         row,
                         FindingStatus.DETECTED,
-                        "model proposal checked against source; awaiting confirmation",
+                        "candidate checked against source; awaiting confirmation",
                         "validator",
                         pending_events,
                     )

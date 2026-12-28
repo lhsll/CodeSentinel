@@ -15,6 +15,7 @@ from codesentinel.agents.schemas import FindingBrief, RepairInput, ReviewInput, 
 from codesentinel.agents.test_agent import TestAgent
 from codesentinel.core.config import AuditSettings, RepairSettings
 from codesentinel.core.enums import AgentStatus
+from codesentinel.core.errors import PatchConflict
 from codesentinel.core.logging import get_logger
 from codesentinel.core.models import FindingDraft
 from codesentinel.core.redaction import redact
@@ -26,7 +27,7 @@ from codesentinel.repair.patch import (
     make_unified_diff,
     normalize_diff,
 )
-from codesentinel.repair.policy import compare_tests, eligible, patch_allowed
+from codesentinel.repair.policy import checked_source, compare_tests, eligible, patch_allowed
 from codesentinel.repair.strategies import apply_strategy, get_strategy
 from codesentinel.repair.worktree import Worktree, WorktreeManager
 from codesentinel.sandbox.runner import SandboxPolicy, SandboxRunner
@@ -121,6 +122,7 @@ class RepairEngine:
         test_command: list[str] | None,
         on_attempt: OnAttempt | None = None,
         previous_count: int = 0,
+        snapshot: dict[str, Any] | None = None,
     ) -> RepairOutcome:
         if not self.settings.enabled:
             return RepairOutcome(
@@ -166,7 +168,15 @@ class RepairEngine:
             ):
                 outcome.message = f"target file not found in worktree: {finding.location.path}"
                 return outcome
-            before_text = target.read_text(encoding="utf-8", errors="replace")
+            try:
+                before_text = (
+                    checked_source(target, snapshot)
+                    if snapshot is not None
+                    else target.read_text(encoding="utf-8", errors="replace")
+                )
+            except PatchConflict as exc:
+                outcome.message = exc.message
+                return outcome
             baseline: dict[str, Any] | None = None
             if self.settings.run_tests and has_tests and test_command:
                 baseline = await self._run_test(ctx, wt, test_command, "baseline")

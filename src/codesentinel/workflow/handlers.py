@@ -15,6 +15,7 @@ from codesentinel.repair.strategies import supports_autofix
 from codesentinel.storage.repositories import (
     FindingRepository,
 )
+from codesentinel.workflow.context import draft_from_finding_row
 from codesentinel.workflow.evidence_steps import EvidenceSteps
 from codesentinel.workflow.execution_steps import ExecutionSteps
 from codesentinel.workflow.review_steps import ReviewSteps
@@ -47,7 +48,9 @@ class StageHandlers(EvidenceSteps, ExecutionSteps, ReviewSteps):
         pending_events: list[dict[str, Any]] = []
         with ctx.db.session() as s:
             repo = FindingRepository(s)
-            rows = {r.fingerprint: r for r in repo.all_for_task(ctx.task_id)}
+            rows = {
+                draft_from_finding_row(r).fingerprint(): r for r in repo.all_for_task(ctx.task_id)
+            }
             for draft in candidates:
                 row = rows.get(draft.fingerprint())
                 if row is None or not row.verified:

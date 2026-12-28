@@ -74,20 +74,20 @@ class MypyAdapter(AnalyzerAdapter):
                     env=env,
                     check=False,
                 )
-            except subprocess.TimeoutExpired:
-                return []
+            except subprocess.TimeoutExpired as exc:
+                raise TimeoutError("mypy timeout") from exc
+        if proc.returncode not in (0, 1) or (proc.returncode == 1 and not proc.stdout.strip()):
+            raise RuntimeError("mypy did not return diagnostics")
         findings: list[FindingDraft] = []
         for raw in proc.stdout.splitlines():
             raw = raw.strip()
-            if not raw.startswith("{"):
+            if not raw:
                 continue
-            try:
-                item = json.loads(raw)
-            except json.JSONDecodeError:
-                continue
-            rel = str(item.get("file") or "")
-            if rel.startswith(str(ctx.root)):
-                rel = rel[len(str(ctx.root)) :].lstrip("/")
+            item = json.loads(raw)
+            if not isinstance(item, dict) or not item.get("file") or "message" not in item:
+                raise ValueError("malformed mypy diagnostic")
+            file = Path(item["file"])
+            rel = (file.relative_to(ctx.root) if file.is_absolute() else file).as_posix()
             code = str(item.get("code") or "misc")
             findings.append(
                 FindingDraft(

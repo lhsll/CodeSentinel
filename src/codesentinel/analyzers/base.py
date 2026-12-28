@@ -83,7 +83,8 @@ class AnalyzerAdapter(ABC):
             stats.ran = True
             stats.findings = len(findings)
         except Exception as exc:  # adapters are isolated: a crash never kills the audit
-            stats.error = f"{type(exc).__name__}: {exc}"
+            # Tool exceptions can contain arbitrary source, argv or environment context.
+            stats.error = f"{type(exc).__name__}: analyzer did not complete"
             findings = []
         stats.duration_ms = int((time.perf_counter() - started) * 1000)
         return findings, stats
