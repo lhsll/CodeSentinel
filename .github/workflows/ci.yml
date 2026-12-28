@@ -64,6 +64,7 @@ jobs:
         working-directory: frontend
         run: |
           npm ci --no-fund --no-audit
+          python -I ../scripts/web_notices.py
           npm run typecheck
           npm test
           npm run build

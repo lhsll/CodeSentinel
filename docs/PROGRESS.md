@@ -33,3 +33,26 @@
 - 模型仅提供提案；测试 HTTP 替身不是线上验收。文本可能带有私密信息，脱敏不是保密保证。禁止把任意项目里的配置当控制面配置加载。
 - Git、模型调用与文件变更不能和 SQL 形成全局事务；跨机并发、突然断电、长任务与大库需额外验收。
 - 公开多用户部署、真实 PostgreSQL/容器/托管 CI、真实模型与平台隔离是独立门槛；没有实测结果就保留为未验项。
+
+## 可复验的阶段交付物 · 2026-12-28
+
+以下是 `f8ccd095ff8ed96a8239746ceb4a09171c0b7405` 从干净 Git 快照和本地依赖缓存得到的**本机**结果。不是托管 CI，不是每个历史提交各跑一次。后续补入前端第三方声明与打包检查；安装验收须对交付 wheel 单独核实，不能套用旧包哈希。
+
+| 阶段 | 证据与结论 |
+| --- | --- |
+| 0 | `d3c3ed6` 独立 main，Python 和 npm 锁、Apache-2.0；CI 定义见 `f8ccd09`。两个全新环境完成锁定安装。旧目录不发布。 |
+| 1 | `scripts/discovery_smoke.py` 在两个环境一致：识别自身 Python、TypeScript 等清单，静态图 224 模块 / 884 边；6 种语言各一个调用点；5100 个文件截到 5000 并告警。不是六种语言同等深度的缺陷分析。 |
+| 2 | `0f06407`、`5236129`、`c9048b9`：37 正确性、6 性能、9 质量规则。合成样本中 Python 证据确认，TS / JS 两个文本命中保持候选。 |
+| 3 | `57b1808`、`a2ef951`：结构化输出、角色隔离和可恢复编排。模型路由回归首次 14 失败，修正显式空列表、熔断和错误回包后扩到 31 条全过；仅网络替身。 |
+| 4 | `2563913`、`85e21f2`：5 种规则修改，Git 工作树与副本，拒绝旧版本。样例 cart 修复 1 条、审查批准；原始 Git 状态与文件摘要相同。 |
+| 5 | 受控失败回滚、无测试保护、测试结果恶化、存储异常、检查点等回归。强制子进程退出 72，常规 worker 跳过，显式恢复保留执行和发现 ID。无容器环境拒绝执行 126。 |
+| 6–7 | CLI、FastAPI、WS、状态、报告共用服务；安装包示例验证 CLI 和浏览器同一任务。`33aee6b` 修复报告快照和命令退出；`54d5c52` 限定诊断出站。 |
+| 8 | `cb1aaee`、`cb97fbd`：TypeScript、Vite 构建成功，Vitest 58，Chromium 桌面与窄屏固定数据 68 项；另测安装后端的全部 8 页。 |
+| 9 | 3.12.16 和 3.13.5 各 633 通过，零失败/跳过；单元 206、集成 24、回归 388、故障 8、平台保护 7。各一条 Starlette TestClient 的 httpx 弃用警告。Ruff、格式、mypy 均通过。 |
+| 10 | 部署静态契约 139 项通过，构建与浏览器联调通过，尚未运行镜像或托管流水线。见 [发布验收](RELEASE_CHECKLIST.md)。**禁止将本表解释为已正式发布。** |
+
+Python 语句与分支合并覆盖：全包 11497/12973（88.623%），`core` 1010/1033（97.773%），`repair` 1057/1083（97.599%）。该指标不涵盖前端或被审计项目。`mypy` 为项目配置，非 strict。pytest 的一条弃用提示保留，不屏蔽；后续需在依赖兼容矩阵内单独验证 HTTP 测试客户端迁移。
+
+## English summary
+
+At `f8ccd09`, two fresh Linux ARM64 environments passed the same 633 Python tests, with one third-party deprecation warning each. The combined statement and branch gates were 88.623%, 97.773% and 97.599% for package/core/repair. Vitest: 58. Fixture browser checks: 68. Separately, a clean installation completed the eight-page API/CLI/WS repair scenario on a trusted sample. No inference from local tests to hosted CI, real inference, arbitrary project isolation or production PostgreSQL. A packaging-only follow-up adds third-party notices. See the release checklist for the open items.

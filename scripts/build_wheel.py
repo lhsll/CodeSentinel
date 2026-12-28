@@ -54,6 +54,9 @@ def main() -> None:
         (wheel,) = (stage / "dist").glob("*.whl")
         with zipfile.ZipFile(wheel) as zf:
             names = zf.namelist()
+            notice = "codesentinel/THIRD_PARTY_NOTICES.txt"
+            if not zf.read(notice) or zf.read(notice) != (ROOT / "src" / notice).read_bytes():
+                raise ValueError("Web license notices must be included without changes")
             assert zf.testzip() is None
             assert all("codesentinel/web/" + f.relative_to(ui).as_posix() in names for f in assets)
             assert any(

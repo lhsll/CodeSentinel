@@ -112,4 +112,6 @@ Development checkout, after the source installation above:
 (cd frontend && npm run typecheck && npm test && npm run build)
 ```
 
+The project's own code is Apache-2.0. For the bundled console, see [third-party notices](src/codesentinel/THIRD_PARTY_NOTICES.txt), also installed under `codesentinel/` in the wheel. Run `python -I scripts/web_notices.py` after `npm ci` to compare those notices with the locked components. Review any changes before distributing a new build.
+
 Browser prerequisites: [Playwright guide](frontend/e2e/README.md). See [phase ledger](docs/PROGRESS.md), [review gates](docs/RELEASE_CHECKLIST.md), [contributor guide](CONTRIBUTING.md), [code of conduct](CODE_OF_CONDUCT.md) and [Apache-2.0 license](LICENSE).
