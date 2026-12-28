@@ -1,0 +1,72 @@
+# CodeSentinel — Docker build context filter.
+#
+# Docker reads ONLY this file for the build context; .gitignore has no effect on
+# `docker build`. So anything excluded there for size or secrecy must be excluded
+# again here. Patterns are matched against paths relative to the repository root,
+# `*` does not cross `/`, `**` matches any depth, the last matching rule wins.
+#
+# Only the inputs of Dockerfile are kept: pyproject.toml, uv.lock, README.md,
+# LICENSE, src/codesentinel/**, scripts/build_wheel.py and frontend/
+# (package.json, package-lock.json, index.html, vite/ts/tailwind/postcss configs, src/).
+# frontend/dist and the wheel in dist/ are NOT taken from the host: the web stage
+# and the wheel stage rebuild both inside the image.
+
+# --- VCS, CI, local toolchains -------------------------------------------------
+.git
+.gitignore
+.gitattributes
+.github
+.venv
+.venv*
+**/__pycache__
+**/*.py[cod]
+**/.ruff_cache
+**/.mypy_cache
+**/.pytest_cache
+**/node_modules
+**/.vite
+**/playwright-report
+**/test-results
+**/*.tsbuildinfo
+
+# --- build outputs (rebuilt inside the image) ----------------------------------
+dist
+frontend/dist
+build
+
+# --- local state, databases, logs, secrets: never sent to the daemon -----------
+*.coverage
+.coverage*
+htmlcov
+**/*.db
+**/*.db-*
+**/*.sqlite*
+**/*.sqlite3*
+**/*.log
+.env
+.env.*
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/codesentinel.y*ml
+**/*.local.yaml
+.codesentinel
+**/.DS_Store
+
+# --- not needed to build the image (smaller context, fewer hosts files leak in) -
+docs
+examples
+tests
+frontend/e2e
+frontend/scripts
+sandbox
+compose.yaml
+Dockerfile
+.dockerignore
+alembic.ini
+CONTRIBUTING.md
+CODE_OF_CONDUCT.md
+SECURITY.md

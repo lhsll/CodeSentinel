@@ -1,0 +1,134 @@
+name: CodeSentinel CI
+"on":
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.12', '3.13']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.14.0'
+      - run: uv sync --locked --python '${{ matrix.python }}' --extra dev --extra treesitter
+      - name: Lint, format, type and packaging contracts
+        run: |
+          .venv/bin/ruff check src tests scripts
+          .venv/bin/ruff format --check src tests scripts
+          .venv/bin/mypy
+          .venv/bin/python scripts/check_deployment.py
+          .venv/bin/python scripts/check_layout.py
+          .venv/bin/python -IB scripts/discovery_smoke.py
+      - name: Controlled tests with branch coverage and unrounded gates
+        run: |
+          .venv/bin/python -m pytest --tb=short --cov=codesentinel --cov-branch --cov-report=json
+          .venv/bin/python scripts/coverage_gate.py coverage.json
+          .venv/bin/python -I scripts/worker_smoke.py
+
+  web-and-wheel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.14.0'
+      - name: Browser tests with local fixtures
+        working-directory: frontend
+        run: |
+          npm ci --no-fund --no-audit
+          npm run typecheck
+          npm test
+          npm run build
+          npx --no-install playwright install --with-deps chromium-headless-shell
+          npm run test:e2e
+      - name: End to end against a clean wheel install
+        run: |
+          python scripts/build_wheel.py
+          v="$RUNNER_TEMP/installed"
+          uv venv "$v" --python 3.13
+          uv pip install --python "$v/bin/python" dist/*.whl 'pytest>=8.2,<9'
+          uv pip check --python "$v/bin/python"
+          "$v/bin/python" -I scripts/worker_smoke.py
+          node frontend/scripts/installed-smoke.mjs "$v/bin/codesentinel" "$RUNNER_TEMP/receipt"
+
+  postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16-bookworm
+        env:
+          POSTGRES_DB: cs_disposable
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-ci
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd 'pg_isready -U ci -d cs_disposable'
+          --health-interval 5s --health-timeout 4s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.14.0'
+      - run: uv sync --locked --python 3.12 --extra postgres
+      - name: Migrate, reopen, execute, and read a persisted task
+        env:
+          PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-ci
+        run: .venv/bin/python -I scripts/postgres_smoke.py
+
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.14.0'
+      - name: Build the platform image and check the loopback console
+        run: |
+          docker compose --profile worker config -q
+          docker compose build api
+          trap 'docker compose down --volumes' EXIT
+          docker compose up -d --no-build --wait --wait-timeout 90 api
+          curl -fsS --max-time 10 http://127.0.0.1:8765/api/v1/health > /dev/null
+          curl -fsS --max-time 10 http://127.0.0.1:8765/ > /dev/null
+      - name: Rootless offline runner (no host fallback)
+        run: |
+          test "$(id -u)" -ne 0
+          command -v podman
+          podman --remote=false build -t localhost/codesentinel-test:0.1.0 -f sandbox/Containerfile sandbox/
+          uv sync --locked --python 3.13
+          .venv/bin/python -I scripts/oci_smoke.py

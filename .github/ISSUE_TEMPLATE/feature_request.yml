@@ -1,0 +1,58 @@
+name: Feature request
+description: Suggest a change to CodeSentinel's behaviour, scope, or developer experience
+labels: []
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - CLI
+        - REST API / WebSocket
+        - Discovery / static analysis
+        - Rules / analyzers
+        - AI agents / model providers
+        - Repair / patch / worktree
+        - Sandbox / test runner
+        - Storage / migrations
+        - Plugins
+        - Packaging / installation
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behaviour
+      description: Describe the user-visible contract. Avoid binding it to one implementation detail if possible.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope check
+      description: |
+        This project focuses on general correctness, quality, performance, and compatibility analysis plus
+        the platform's own safeguards. It is not a vulnerability scanner, and requests for exploit or
+        attack capability are out of scope. Explain how the request fits that scope.
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true

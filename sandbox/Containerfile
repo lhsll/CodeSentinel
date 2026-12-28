@@ -1,0 +1,77 @@
+# CodeSentinel untrusted-test image — rootless Podman on the HOST only.
+#
+# Contract source: src/codesentinel/sandbox/oci.py::arguments()/run() (not modified).
+# Build + run as a non-root user on the Linux host, never as root, never under
+# Docker, never with a container runtime socket mounted:
+#
+#   podman build -t localhost/codesentinel-test:0.1.0 -f sandbox/Containerfile sandbox/
+#   podman images --filter reference=localhost/codesentinel-test      # verify it is local
+#
+# oci.py requires the image reference `localhost/codesentinel-test:0.1.0` with
+# `--pull=never`, so the tag below is part of the contract, not a suggestion.
+# oci.py launches, for every untrusted run:
+#   podman --remote=false run --rm --pull=never --network=none --http-proxy=false
+#     --log-driver=none --read-only --read-only-tmpfs=false --user=65534:65534
+#     --cap-drop=ALL --security-opt=no-new-privileges --pid=private --ipc=private
+#     --pids-limit=64 --cpus=1 --timeout=N --ulimit=cpu=... --memory=... --memory-swap=...
+#     --tmpfs=/tmp:rw,nosuid,nodev,noexec,size=...m,mode=1777 --env=HOME=/tmp
+#     --env=PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 --entrypoint=python3 -i
+#     localhost/codesentinel-test:0.1.0 -I -c <boot>
+# and the boot script does: chdir('/tmp'); extract the tarball from stdin with
+# filter='data'; os.execvp('python3', ['python3','-B','-m','pytest','-p',
+# 'no:cacheprovider','-q']).
+#
+# Consequences the image must satisfy (do not "improve" them here):
+#   1. `python3` must be /usr/bin/python3. The second execvp() runs with whatever
+#      PATH survived, falling back to os.defpath ('/bin:/usr/bin'); the official
+#      python:3.x-slim images only ship /usr/local/bin/python3 and would fail here.
+#      A distribution Python (Debian family) puts it at /usr/bin/python3.
+#   2. pytest must be importable from the system site-packages of that interpreter
+#      (`-I` ignores PYTHONPATH/user site, so it has to be installed in the image).
+#   3. The root filesystem is read-only: no package installs, no caches, no writes
+#      outside /tmp at run time. Everything is baked in at build time.
+#   4. The process runs as 65534:65534 with all capabilities dropped and no
+#      network, so the image needs no network tooling, no git, no compilers.
+#   5. No volumes, no exotic capabilities: only python3 + pytest are added.
+#
+# This Containerfile has NOT been built or executed in this round (no podman, no
+# network on the authoring host). scripts/check_deployment.py verifies the static
+# contract above against src/codesentinel/sandbox/oci.py.
+
+ARG DEBIAN_IMAGE=docker.io/library/debian:trixie-slim
+
+FROM ${DEBIAN_IMAGE}
+
+LABEL org.opencontainers.image.title="codesentinel-sandbox-test" \
+      org.opencontainers.image.description="Offline pytest runner for CodeSentinel untrusted tests" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      codesentinel.sandbox.image="localhost/codesentinel-test:0.1.0" \
+      codesentinel.sandbox.run_as="65534:65534" \
+      codesentinel.sandbox.network="none" \
+      codesentinel.sandbox.entrypoint="python3"
+
+# Explicit PATH: `--entrypoint=python3` is a bare name, and python's own
+# execvp('python3', ...) also relies on /usr/bin being reachable.
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    LANG=C.UTF-8 \
+    HOME=/tmp \
+    PYTHONDONTWRITEBYTECODE=1
+
+# Debian packages only: no pip, no wheel download, nothing to run at container start.
+# python3-pytest pulls pytest plus its pure-python dependencies from the distribution.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3 python3-pytest \
+ && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb \
+ && test -x /usr/bin/python3 \
+ && /usr/bin/python3 -I -m pytest --version
+
+# Matches os.chdir('/tmp') in the boot script and the --tmpfs=/tmp mount.
+WORKDIR /tmp
+
+# Same identity oci.py forces with --user=65534:65534 (nobody:nogroup in Debian).
+USER 65534:65534
+
+# oci.py overrides the entrypoint with `--entrypoint=python3`; these defaults only
+# make an accidental manual `podman run` fail loudly instead of running pytest bare.
+ENTRYPOINT ["/usr/bin/python3"]
+CMD ["-I", "-c", "import sys; print('codesentinel sandbox test image: driven by sandbox/oci.py; pass a project tarball on stdin', file=sys.stderr); sys.exit(2)"]

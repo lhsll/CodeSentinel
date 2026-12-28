@@ -1,0 +1,87 @@
+# CodeSentinel — loopback-only console for a single operator.
+#
+#   CODESENTINEL_PROJECTS_DIR=/home/you/repos docker compose up -d
+#   docker compose --profile worker up -d      # optional separate queue worker
+#
+# Linux only. `network_mode: host` is deliberate and is NOT a shortcut around the
+# access rules in the application:
+#   * api/app.py::run_server raises ConfigError("serve is loopback only") for any
+#     host other than 127.0.0.1 / localhost / ::1, so the process inside a bridge
+#     container could never listen on the container's eth0.
+#   * api/access.py::allowed() rejects every Host header except
+#     localhost/127.0.0.1/[::1] (same-origin Origin and Sec-Fetch-Site enforced
+#     too), so publishing through docker-proxy or a rewriting reverse proxy
+#     would only produce 403 origin_denied.
+#   * With host networking uvicorn binds the host's 127.0.0.1:8765 directly and
+#     the browser talks to http://127.0.0.1:8765 unchanged.
+# Cost: the container shares the host network namespace (no netns isolation, it
+# can reach other services on the host loopback, and the port is owned by the
+# host). Read docs/DEPLOYMENT.md before relaxing anything here.
+#
+# Never add: ports with 0.0.0.0, CODESENTINEL_TRUSTED_FIXTURES, /var/run/docker.sock
+# or a Podman socket, privileged, network_mode: bridge with --host 0.0.0.0.
+name: codesentinel
+
+x-hardening: &hardening
+  user: "10001:10001"
+  init: true
+  read_only: true
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777
+  mem_limit: 1g
+  pids_limit: 256
+  stop_grace_period: 30s
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+x-environment: &environment
+  CODESENTINEL_API_HOST: "127.0.0.1"
+  CODESENTINEL_API_PORT: "${CODESENTINEL_API_PORT:-8765}"
+  CODESENTINEL_DATA_DIR: /data
+  CODESENTINEL_PROJECTS_ROOT: /workspace
+  CODESENTINEL_LOG_LEVEL: "${CODESENTINEL_LOG_LEVEL:-INFO}"
+
+x-volumes: &volumes
+  # Data directory: SQLite database, git worktrees/shadow copies, reports, leases.
+  - codesentinel-data:/data
+  # Projects are read-only inside the container: audit/repair never edits the
+  # original tree, patches are applied only in worktrees under /data/workspaces.
+  - "${CODESENTINEL_PROJECTS_DIR:-./examples}:/workspace:ro"
+
+services:
+  api:
+    image: codesentinel:0.1.0
+    build:
+      context: .
+      dockerfile: Dockerfile
+    network_mode: host
+    <<: *hardening
+    environment:
+      <<: *environment
+    volumes: *volumes
+    command: ["/opt/venv/bin/codesentinel", "serve"]
+
+  worker:
+    # Opt-in: docker compose --profile worker up -d
+    # Claims queued audits from the same SQLite data directory as the API.
+    image: codesentinel:0.1.0
+    profiles:
+      - worker
+    network_mode: host
+    <<: *hardening
+    environment:
+      <<: *environment
+    volumes: *volumes
+    command: ["/opt/venv/bin/python", "-m", "codesentinel.worker"]
+
+volumes:
+  codesentinel-data:
+    name: codesentinel-data
