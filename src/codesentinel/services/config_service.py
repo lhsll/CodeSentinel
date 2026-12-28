@@ -7,6 +7,7 @@ import platform
 import shutil
 import sys
 import tempfile
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -164,9 +165,7 @@ class SystemService:
             add("data_dir", "fail", f"not writable: {exc}")
 
         db_ok = c.db.ping()
-        add(
-            "database", "ok" if db_ok else "fail", c.settings.resolved_database_url().split("@")[-1]
-        )
+        add("database", "ok" if db_ok else "fail", c.settings.database_label())
 
         for binary in ("git",):
             found = shutil.which(binary)
@@ -205,14 +204,13 @@ class SystemService:
             status,
             f"configured={enabled or []} available={c.router.available_ids}",
         )
-        if check_providers and c.router.has_providers():
-            health = await c.router.health()
-            for h in health:
-                add(
-                    f"provider:{h.provider_id}",
-                    "ok" if h.reachable else "warn",
-                    f"{h.detail} ({h.latency_ms} ms)",
-                )
+        health = await c.router.health() if check_providers else []
+        for h in health:
+            add(
+                f"provider:{h.provider_id}",
+                "ok" if h.reachable else "warn",
+                f"{h.detail} ({h.latency_ms} ms)",
+            )
 
         plugins = getattr(c, "plugins", None)
         plugin_count = len(plugins.list()) if plugins is not None else 0
@@ -242,7 +240,7 @@ class SystemService:
             "version": __version__,
             "platform": f"{platform.system()} {platform.release()} {platform.machine()}",
             "checks": checks,
-            "providers": await c.router.health() if check_providers else [],
+            "providers": [asdict(h) for h in health],
             "time": datetime.now(UTC).isoformat(),
         }
 

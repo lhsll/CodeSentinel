@@ -196,6 +196,9 @@ class Settings(BaseSettings):
         db_path = self.resolved_data_dir() / "codesentinel.db"
         return f"sqlite:///{db_path}"
 
+    def database_label(self) -> str:
+        return _mask_db_url(self.resolved_database_url())
+
     def ensure_dirs(self) -> Path:
         data_dir = self.resolved_data_dir()
         for sub in ("", "workspaces", "reports", "logs", "plugins", "exports"):
@@ -285,7 +288,7 @@ class Settings(BaseSettings):
     def to_public_dict(self) -> dict[str, Any]:
         return {
             "data_dir": str(self.resolved_data_dir()),
-            "database_url": _mask_db_url(self.resolved_database_url()),
+            "database_url": self.database_label(),
             "api_host": self.api_host,
             "api_port": self.api_port,
             "log_level": self.log_level,
@@ -305,8 +308,11 @@ class Settings(BaseSettings):
 
 
 def _mask_db_url(url: str) -> str:
-    if "@" in url and "://" in url:
-        scheme, rest = url.split("://", 1)
-        _creds, host = rest.split("@", 1)
-        return f"{scheme}://***@{host}"
-    return url
+    # Preserve SQLite's leading slashes, but never echo optional connection properties.
+    label = url.partition("?")[0].partition("#")[0]
+    scheme, sep, rest = label.partition("://")
+    if not sep or not re.fullmatch(r"[A-Za-z][A-Za-z0-9.+-]*", scheme):
+        return "***"
+    if "@" in rest:
+        return f"{scheme}://***@{rest.rsplit('@', 1)[1]}"
+    return label
