@@ -101,14 +101,12 @@ class ProviderRouter:
         return bool(self._providers)
 
     def candidates(self, role: str) -> list[ModelProvider]:
-        routing = self.settings.routing.get(role) or self.settings.routing.get("default") or []
-        ordered: list[str] = []
-        for pid in routing:
-            if pid in self._providers and pid not in ordered:
-                ordered.append(pid)
-        if not ordered:
-            ordered = list(self._providers)
-        return [self._providers[pid] for pid in ordered]
+        routes = self.settings.routing
+        ids = routes.get(role, routes.get("default"))
+        if ids is None:
+            return list(self._providers.values())
+        # A configured destination list is a boundary, not a preference.
+        return [self._providers[i] for i in dict.fromkeys(ids) if i in self._providers]
 
     def _circuit_open(self, provider_id: str) -> bool:
         state = self._circuits.get(provider_id)
@@ -148,13 +146,12 @@ class ProviderRouter:
                 "no model provider is configured or available",
                 details={"skipped": self._skipped},
             )
-        usable = [p for p in candidates if not self._circuit_open(p.id)]
-        if not usable:
-            # All circuits open: try the first candidate anyway (half-open probe).
-            usable = candidates[:1]
         errors: list[str] = []
         total_attempts = 0
-        for index, provider in enumerate(usable):
+        for index, provider in enumerate(candidates):
+            if self._circuit_open(provider.id):
+                errors.append(f"{provider.id}: cooling down")
+                continue
             cfg = self._configs[provider.id]
             attempts_allowed = 1 + max(0, cfg.max_retries)
             for attempt in range(attempts_allowed):
@@ -188,11 +185,14 @@ class ProviderRouter:
                         self._record_failure(provider.id)
                         break
                     self._record_failure(provider.id)
-                    if attempt + 1 < attempts_allowed:
+                    if attempt + 1 < attempts_allowed and not self._circuit_open(provider.id):
                         await asyncio.sleep(min(0.2 * (2**attempt) + random.uniform(0, 0.1), 2.0))  # noqa: S311 - jitter only
+                        if not self._circuit_open(provider.id):
+                            continue
+                    break
                 except Exception as exc:  # unexpected bug in a provider implementation
                     errors.append(f"{provider.id}: {type(exc).__name__}")
-                    log.exception("unexpected provider error")
+                    log.error("provider %s failed with %s", provider.id, type(exc).__name__)
                     self._record_failure(provider.id)
                     break
         raise ProviderUnavailable(

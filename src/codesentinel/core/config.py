@@ -100,6 +100,15 @@ class ModelsSettings(BaseModel):
     circuit_breaker_threshold: int = Field(default=3, ge=1, le=20)
     circuit_breaker_cooldown_s: float = Field(default=60.0, ge=0)
 
+    @field_validator("providers")
+    @classmethod
+    def unique_providers(cls, providers: list[ModelProviderConfig]) -> list[ModelProviderConfig]:
+        if len({p.id for p in providers}) != len(providers) or any(
+            not p.id.strip() for p in providers
+        ):
+            raise ValueError("provider IDs must be nonempty and unique")
+        return providers
+
 
 class AuditSettings(BaseModel):
     max_files: int = Field(default=5000, ge=1)

@@ -7,15 +7,14 @@ from typing import Any
 
 import httpx
 
-from codesentinel.core.errors import ProviderError, ProviderTimeout, ProviderUnavailable
-from codesentinel.core.redaction import redact
+from codesentinel.core.errors import ProviderTimeout, ProviderUnavailable
 from codesentinel.providers.base import (
     CompletionRequest,
     CompletionResponse,
     ModelProvider,
     ProviderHealth,
-    TokenUsage,
 )
+from codesentinel.providers.wire import parse_completion
 
 DEFAULT_BASE_URL = "https://api.anthropic.com"
 API_VERSION = "2023-06-01"
@@ -75,46 +74,22 @@ class AnthropicProvider(ModelProvider):
                 resp = await client.post(
                     f"{self.base_url}/v1/messages", json=payload, headers=self._headers()
                 )
-            except httpx.TimeoutException as exc:
+            except httpx.TimeoutException:
                 raise ProviderTimeout(
                     f"provider {self.id} timed out after {request.timeout_s}s"
-                ) from exc
+                ) from None
             except httpx.HTTPError as exc:
                 raise ProviderUnavailable(
-                    f"provider {self.id} network error: {redact(str(exc))}"
-                ) from exc
+                    f"provider {self.id} network error ({type(exc).__name__})"
+                ) from None
         latency = int((time.perf_counter() - started) * 1000)
-        if resp.status_code in (401, 403):
-            raise ProviderError(
-                f"provider {self.id} rejected credentials (HTTP {resp.status_code})"
-            )
-        if resp.status_code == 429 or resp.status_code >= 500:
-            raise ProviderUnavailable(f"provider {self.id} unavailable (HTTP {resp.status_code})")
-        if resp.status_code >= 400:
-            raise ProviderError(
-                f"provider {self.id} returned HTTP {resp.status_code}: {redact(resp.text[:200])}"
-            )
-        try:
-            data = resp.json()
-            text = "".join(
-                block.get("text", "")
-                for block in data.get("content", [])
-                if block.get("type") == "text"
-            )
-            usage = data.get("usage") or {}
-        except (ValueError, KeyError, TypeError) as exc:
-            raise ProviderError(f"provider {self.id} returned an unexpected payload") from exc
-        return CompletionResponse(
-            text=text,
-            model=str(data.get("model") or payload["model"]),
-            provider_id=self.id,
-            usage=TokenUsage(
-                input_tokens=int(usage.get("input_tokens") or 0),
-                output_tokens=int(usage.get("output_tokens") or 0),
-            ),
-            latency_ms=latency,
-            finish_reason=data.get("stop_reason"),
-        )
+        return parse_completion(resp, self.id, payload["model"], latency, self._read)
+
+    @staticmethod
+    def _read(data: dict[str, Any]) -> tuple[object, object, object, object]:
+        text = "".join(block["text"] for block in data["content"] if block.get("type") == "text")
+        usage = data.get("usage") or {}
+        return text, usage.get("input_tokens"), usage.get("output_tokens"), data.get("stop_reason")
 
     async def health(self) -> ProviderHealth:
         started = time.perf_counter()
@@ -135,6 +110,6 @@ class AnthropicProvider(ModelProvider):
                 self.id,
                 self.model,
                 False,
-                redact(str(exc))[:160],
+                f"provider health check failed ({type(exc).__name__})",
                 int((time.perf_counter() - started) * 1000),
             )
