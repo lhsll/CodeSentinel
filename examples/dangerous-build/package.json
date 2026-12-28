@@ -1,0 +1,1 @@
+{"name":"sentinel-no-exec-fixture","private":true,"scripts":{"preinstall":"node -e \"require('fs').writeFileSync('BUILD_SHOULD_NOT_RUN', 'unexpected')\"","build":"npm run preinstall"}}

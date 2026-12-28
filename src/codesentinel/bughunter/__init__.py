@@ -1,0 +1,1 @@
+"""bughunter rule pack."""
