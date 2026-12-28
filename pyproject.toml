@@ -45,7 +45,7 @@ treesitter = [
   "tree-sitter-rust>=0.23",
 ]
 dev = [
-  "pytest>=8.2,<9",
+  "pytest>=9.2.0,<10",
   "pytest-asyncio>=0.23,<1",
   "pytest-cov>=5,<7",
   "ruff>=0.6,<1",
