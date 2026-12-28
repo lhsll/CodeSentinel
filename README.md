@@ -8,10 +8,12 @@ CodeSentinel turns an ordinary software defect into a reviewable change. It reco
 
 ## Try it locally
 
-Use Linux as a regular user with Git, Python 3.12 or 3.13, uv and, for source builds of the console, Node 22+ and npm. Run from the source root. No model account is required.
+Use Linux as a regular user with Git, Python 3.12 or 3.13, uv and, for source builds of the console, Node 22+ and npm. No model account is required. See [CI runs](https://github.com/lhsll/CodeSentinel/actions/workflows/ci.yml) for the result at each revision. Public source is not a signed release.
 
 ```sh
 umask 077
+git clone https://github.com/lhsll/CodeSentinel.git
+cd CodeSentinel
 uv sync --locked --extra dev --extra treesitter
 (cd frontend && npm ci && npm run build)
 . .venv/bin/activate

@@ -253,7 +253,7 @@ export LLM_GATEWAY_TOKEN="…"
 uv run codesentinel doctor --check-providers
 ```
 
-**Real-model verification status (2026-12-28):** the single real-model call made through a temporary transfer bridge returned HTTP 429 and the system degraded normally as designed. There is currently no successful end-to-end real-model result; this must not be recorded as a pass, and it is not a basis for retrying or claiming the model path is verified. See the [Release checklist](../RELEASE_CHECKLIST.md) for later verification records.
+**Real-model verification status (2026-12-28):** the first synthetic request returned HTTP 429 and degraded without retry. A separately approved quality-agent call from the installed wheel via another temporary transport succeeded and passed structured output validation on a two-line Python sample. This does not verify direct access to each provider, multi-agent inference or model-generated repairs. See the [Release checklist](../RELEASE_CHECKLIST.md).
 
 ### Standalone worker: enqueue, claim, and recover
 

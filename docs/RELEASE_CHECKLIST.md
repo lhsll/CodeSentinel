@@ -13,10 +13,10 @@
 ## Release blockers / 未关闭项
 
 - [ ] Independently inspect the actual source and distribution, license notices, example data and externally visible artifacts. No outstanding-blocker attestation has been obtained. / 代码、发布物、依赖许可证及运行权限仍需独立复核。
-- [ ] Successful opt-in end-to-end model completion and structured validation on intended endpoints. One approved synthetic quality-agent request via a temporary transport received HTTP 429 and degraded. No retry; HTTP fixtures do not satisfy this gate. / 真实模型成功链未验收，需重新授权，不沿用单次授权。
+- [ ] Verify opt-in direct-provider inference and model-assisted repairs on intended endpoints. A separately authorized quality-agent call via a temporary transport succeeded after an earlier HTTP 429 on a different route. See [local evidence](PROGRESS.md); neither this single role nor HTTP fixtures satisfy the full gate. / 临时通道单角色真实推理已通过；其余正式链路仍待独立验收。
 - [ ] Run PostgreSQL 16 fresh migration, application, reopen, recovery and upgrade tests on the actual candidate. Isolated migration work is not full production acceptance. / 正式后端数据库流程未验收。
 - [ ] Real Linux Docker build/Compose health and rootless Podman run including cleanup, isolation, quota, timeout and rejection checks. Test output from trusted projects does not prove isolation. / 真实容器启动与隔离尚未验收。
-- [ ] All jobs on a hosted clean runner at this revision. No GitHub Actions status is asserted by local runs. / GitHub Actions 未运行；未授权发布。
+- [ ] All jobs on a hosted clean runner at the release revision. Verify the exact SHA in [GitHub Actions](https://github.com/lhsll/CodeSentinel/actions/workflows/ci.yml). / 以待发布提交的云端运行记录为准；公开源码不等于正式发版。
 - [ ] Confirm distribution ownership, dependency provenance and package availability, approve a signed release and document rollback. / 确认仓库与包名归属，单独审批推送、标签与分发。不要覆盖旧版本。
 
 ## Scope / 范围
