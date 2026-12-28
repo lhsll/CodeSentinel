@@ -242,6 +242,25 @@ def test_repository_config_filters_hooks_and_aliases_never_run(tmp_path: Path) -
     assert not list(tmp_path.glob("marker*"))
 
 
+def test_same_stat_edit_requires_content_check(tmp_path: Path, monkeypatch) -> None:
+    """Reproduce a coarse clock: identical mtime/size, no usable ctime signal."""
+    repo = _repo(tmp_path / "proj")
+    target = repo / "app.py"
+    target.write_text("x = 3\n")
+    fixed = 1_600_000_000
+    os.utime(target, (fixed, fixed))
+    _git(repo, "add", "app.py")
+    _git(repo, "commit", "-qm", "fixed time")
+    monkeypatch.setattr(gitinfo, "_PROBE_CONFIG", gitinfo._PROBE_CONFIG + "\ttrustctime = false\n")
+    assert not read_git_info(repo).dirty
+    index = repo / ".git/index"
+    before = (index.stat().st_mtime_ns, index.read_bytes())
+    target.write_text("x = 4\n")
+    os.utime(target, (fixed, fixed))
+    assert read_git_info(repo).modified_files == ["app.py"]
+    assert (index.stat().st_mtime_ns, index.read_bytes()) == before
+
+
 def test_read_only_git_metadata_is_enough(tmp_path: Path) -> None:
     root = _repo(tmp_path / "proj")
     (root / "app.py").write_text("x = 2\n", encoding="utf-8")

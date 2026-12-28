@@ -201,7 +201,13 @@ def _run_probe(
         (probe / "config").write_text(_PROBE_CONFIG, encoding="utf-8")
         (info_dir / "alternates").write_text(f"{objects.resolve()}\n", encoding="utf-8")
         (probe / "HEAD").write_text(head.head_file, encoding="utf-8")
-        shutil.copyfile(index, probe / "index")
+        snapshot = probe / "index"
+        shutil.copyfile(index, snapshot)
+        # A freshly copied index is *newer* than a same-tick edit. That can defeat
+        # Git's racy-clean check on coarse filesystems. Backdate only the private
+        # copy (nonzero epoch seconds) so Git compares the tracked bytes even
+        # when stat data still matches. The source index is never refreshed.
+        os.utime(snapshot, (1, 1))
     except OSError:
         return None
     args = [
