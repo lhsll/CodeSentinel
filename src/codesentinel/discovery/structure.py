@@ -21,14 +21,35 @@ class StructureSummary:
     test_file_count: int
 
 
+_TEST_DIR_NAMES = frozenset({"tests", "test", "spec", "__tests__"})
+_TEST_NAME_SUFFIXES = (
+    "_test.py",
+    "_test.go",
+    "_test.rs",
+    "_test.js",
+    "_test.ts",
+    "_test.mjs",
+    "_test.rb",
+    "_spec.rb",
+    "_spec.js",
+    "_spec.ts",
+    "Test.java",
+    "Tests.java",
+    "Test.php",
+)
+
+
 def is_test_path(rel_path: str, patterns: list[str] | None = None) -> bool:
     import fnmatch
 
-    parts = rel_path.split("/")
+    parts = [part for part in rel_path.split("/") if part]
+    if not parts:
+        return False
     name = parts[-1]
-    if any(p in rel_path for p in ("tests/", "test/", "__tests__/", "spec/")):
+    # Only whole directory segments count: "src/latest/app.py" is source, "tests/app.py" is a test.
+    if any(part in _TEST_DIR_NAMES for part in parts[:-1]):
         return True
-    if name.startswith("test_") or name.endswith("_test.py") or name == "conftest.py":
+    if name.startswith("test_") or name == "conftest.py" or name.endswith(_TEST_NAME_SUFFIXES):
         return True
     if ".test." in name or ".spec." in name:
         return True

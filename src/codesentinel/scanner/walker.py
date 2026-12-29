@@ -130,7 +130,8 @@ def walk_project(
             except OSError as exc:
                 inventory.warnings.append(f"cannot read {rel}: {exc}")
                 continue
-            text = data.decode("utf-8", errors="replace")
+            # Match SourceFile.read_text(): a leading BOM must not hide a shebang line.
+            text = data.decode("utf-8", errors="replace").lstrip("\ufeff")
             language = detect_language(rel, text[:200])
             if len(inventory.files) >= max_files:
                 inventory.truncated = True

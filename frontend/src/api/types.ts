@@ -267,7 +267,9 @@ export interface TaskEvent {
   type: string
   task_id: string | null
   payload: Record<string, unknown>
-  ts: string
+  /** Stream frames carry `ts`; events persisted by the API carry `created_at` instead. */
+  ts?: string | null
+  created_at?: string | null
   kind?: string
 }
 

@@ -23,10 +23,16 @@ _COUNT_PATTERNS = {
 _NO_TESTS = re.compile(
     r"no tests ran|collected 0 items|ran 0 tests|0 passing|tests:\s+0 total|no test files", re.I
 )
-_UNITTEST_RAN = re.compile(r"Ran (\d+) tests?")
-_UNITTEST_FAILED = re.compile(r"FAILED \((?:failures=(\d+))?(?:,\s*)?(?:errors=(\d+))?\)")
-_NODE_PASS = re.compile(r"^# pass (\d+)", re.M)
-_NODE_FAIL = re.compile(r"^# fail (\d+)", re.M)
+_UNITTEST_RAN = re.compile(r"^Ran (\d+) tests?\b[^\n]*$", re.M)
+_UNITTEST_SUMMARY = re.compile(r"^(?:OK|FAILED)(?: \(([^\n)]*)\))?\s*$", re.M)
+_UNITTEST_COUNTS = re.compile(
+    r"\b(failures|errors|skipped|expected failures|unexpected successes)=(\d+)\b"
+)
+_NODE_PREFIX = r"(?:#|\u2139)"
+_NODE_COUNTS = {
+    key: re.compile(rf"^{_NODE_PREFIX}\s+{key}\s+(\d+)\s*$", re.M)
+    for key in ("pass", "fail", "skipped", "todo", "cancelled")
+}
 _CARGO = re.compile(r"test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored")
 
 
@@ -60,33 +66,50 @@ def parse_test_output(text: str, exit_code: int | None, timed_out: bool) -> Test
     for key, pattern in _COUNT_PATTERNS.items():
         matches = pattern.findall(tail)
         counts[key] = int(matches[-1]) if matches else 0
-    node_pass = _NODE_PASS.findall(text)
-    node_fail = _NODE_FAIL.findall(text)
-    if node_pass or node_fail:
-        counts["passed"] = int(node_pass[-1]) if node_pass else 0
-        counts["failed"] = int(node_fail[-1]) if node_fail else 0
-    cargo = _CARGO.findall(text)
+    node_counts = {key: pattern.findall(tail) for key, pattern in _NODE_COUNTS.items()}
+    if node_counts["pass"] or node_counts["fail"]:
+        node = {key: int(values[-1]) if values else 0 for key, values in node_counts.items()}
+        counts.update(
+            passed=node["pass"],
+            failed=node["fail"],
+            errors=node["cancelled"],
+            skipped=node["skipped"] + node["todo"],
+        )
+    cargo = _CARGO.findall(tail)
     if cargo:
         p, f, s = cargo[-1]
         counts.update(passed=int(p), failed=int(f), skipped=int(s))
-    unittest_ran = _UNITTEST_RAN.findall(text)
-    if unittest_ran:
-        total = int(unittest_ran[-1])
-        failed_m = _UNITTEST_FAILED.search(text)
-        failures = int(failed_m.group(1) or 0) if failed_m else 0
-        errors = int(failed_m.group(2) or 0) if failed_m and failed_m.group(2) else 0
-        counts["failed"] = failures
-        counts["errors"] = errors
-        counts["passed"] = max(0, total - failures - errors)
-        if "OK" in tail and failures == 0 and errors == 0:
-            counts["passed"] = total
+    unittest_runs = list(_UNITTEST_RAN.finditer(text))
+    if unittest_runs:
+        last_run = unittest_runs[-1]
+        summaries = list(_UNITTEST_SUMMARY.finditer(text, last_run.end()))
+        if not summaries:
+            result.notes.append("unittest summary missing after test count")
+            return result
+        stats = dict(_UNITTEST_COUNTS.findall(summaries[-1].group(1) or ""))
+        total = int(last_run.group(1))
+        failures = int(stats.get("failures", 0)) + int(stats.get("unexpected successes", 0))
+        errors = int(stats.get("errors", 0))
+        skipped = int(stats.get("skipped", 0)) + int(stats.get("expected failures", 0))
+        counts.update(
+            passed=max(0, total - failures - errors - skipped),
+            failed=failures,
+            errors=errors,
+            skipped=skipped,
+        )
     result.passed = counts.get("passed", 0)
     result.failed = counts.get("failed", 0)
     result.errors = counts.get("errors", 0)
     result.skipped = counts.get("skipped", 0)
     total = result.passed + result.failed + result.errors + result.skipped
 
-    if _NO_TESTS.search(text) and exit_code in (0, 5):
+    if (
+        result.passed == 0
+        and result.failed == 0
+        and result.errors == 0
+        and _NO_TESTS.search(tail)
+        and exit_code in (0, 5)
+    ):
         result.status = "no_tests"
         return result
     if exit_code == 0:

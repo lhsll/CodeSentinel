@@ -80,7 +80,8 @@ class IgnoreRules:
         try:
             if gi.is_symlink() or not gi.is_file() or gi.stat().st_size > 256 * 1024:
                 return
-            lines = gi.read_text(encoding="utf-8", errors="replace").splitlines()
+            # git accepts a leading UTF-8 BOM in .gitignore; keep the first rule effective.
+            lines = gi.read_text(encoding="utf-8-sig", errors="replace").splitlines()
         except OSError:
             return
         rel = directory.relative_to(self.root).as_posix()

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import type { Finding } from '../api/types'
@@ -19,7 +19,16 @@ export function FindingsPage() {
   const [search, setSearch] = useState('')
   const [actionError, setActionError] = useState<string | null>(null)
   const [actionMessage, setActionMessage] = useState<string | null>(null)
-  const [repairing, setRepairing] = useState(false)
+  // Repairs are tracked per finding so a repair started on A stays disabled when A is selected
+  // again, and the same finding can never have two repair requests running at once.
+  const [repairingIds, setRepairingIds] = useState<string[]>([])
+  const repairingRef = useRef<Set<string>>(new Set())
+  // Actions resolve asynchronously; their banner and busy state belong to the selection that
+  // started them and must not appear on a finding selected in the meantime. The token also drops
+  // a late banner when the user leaves a finding and comes back to it (A -> B -> A).
+  const focusRef = useRef(focus)
+  focusRef.current = focus
+  const selectionRef = useRef(0)
 
   const list = useApi(
     () => api.listFindings({ task_id: taskFilter, severity, category, status, search, page_size: 100 }),
@@ -29,9 +38,16 @@ export function FindingsPage() {
   const detail = useApi(() => (focus ? api.getFinding(focus) : Promise.resolve(null)), [focus], { resetOnChange: true })
 
   useEffect(() => {
+    selectionRef.current += 1
     setActionError(null)
     setActionMessage(null)
   }, [focus])
+
+  const trackRepairing = (id: string, active: boolean) => {
+    if (active) repairingRef.current.add(id)
+    else repairingRef.current.delete(id)
+    setRepairingIds([...repairingRef.current])
+  }
 
   const select = (id: string) => {
     const next = new URLSearchParams(params)
@@ -46,33 +62,42 @@ export function FindingsPage() {
   }
 
   const runAction = async (action: () => Promise<unknown>, okMessage: string) => {
+    const origin = focusRef.current
+    const token = selectionRef.current
     setActionError(null)
     setActionMessage(null)
     try {
       await action()
+      list.reload()
+      if (focusRef.current !== origin || selectionRef.current !== token) return
       setActionMessage(okMessage)
       detail.reload()
-      list.reload()
     } catch (err) {
+      if (focusRef.current !== origin || selectionRef.current !== token) return
       setActionError(err instanceof Error ? err.message : String(err))
     }
   }
 
   const repair = async () => {
     if (!focus) return
-    setRepairing(true)
+    const origin = focus
+    if (repairingRef.current.has(origin)) return
+    const token = selectionRef.current
+    trackRepairing(origin, true)
     setActionError(null)
     setActionMessage(null)
     try {
-      const result = await api.repairFinding(focus)
+      const result = await api.repairFinding(origin)
       const outcome = result.outcome as { status: string; message: string; verified: boolean }
+      list.reload()
+      if (focusRef.current !== origin || selectionRef.current !== token) return
       setActionMessage(`Repair ${outcome.status}${outcome.verified ? ' (verified by tests)' : ''}: ${outcome.message}`)
       detail.reload()
-      list.reload()
     } catch (err) {
+      if (focusRef.current !== origin || selectionRef.current !== token) return
       setActionError(err instanceof Error ? err.message : String(err))
     } finally {
-      setRepairing(false)
+      trackRepairing(origin, false)
     }
   }
 
@@ -190,7 +215,7 @@ export function FindingsPage() {
                   <button type="button" className="btn-primary" onClick={() => runAction(() => api.updateFindingStatus(finding.id, 'confirmed', 'confirmed by reviewer'), 'Finding confirmed')}>Confirm</button>
                 )}
                 {['confirmed', 'fix_planned', 'failed', 'unresolved'].includes(finding.status) && (
-                  <button type="button" className="btn-primary" onClick={repair} disabled={repairing}>{repairing ? 'Repairing…' : 'Repair now'}</button>
+                  <button type="button" className="btn-primary" onClick={repair} disabled={repairingIds.includes(finding.id)}>{repairingIds.includes(finding.id) ? 'Repairing…' : 'Repair now'}</button>
                 )}
                 {!['suppressed', 'verified'].includes(finding.status) && (
                   <button type="button" className="btn-ghost" onClick={() => runAction(() => api.suppressFinding(finding.id, 'suppressed from web UI'), 'Finding suppressed')}>Suppress</button>

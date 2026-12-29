@@ -12,6 +12,18 @@ function stageLabel(key: string): string {
   return key.split('#')[0].replace(/_/g, ' ')
 }
 
+/** Persisted events (`GET /audits/{id}/events`, task stream) use `created_at`; `ts` is optional. */
+function eventTimestamp(event: TaskEvent): string {
+  return event.created_at || event.ts || ''
+}
+
+function eventClock(event: TaskEvent): string {
+  const raw = eventTimestamp(event)
+  if (!raw) return '—'
+  const parsed = new Date(raw)
+  return Number.isNaN(parsed.getTime()) ? '—' : parsed.toLocaleTimeString()
+}
+
 export function AuditCenterPage() {
   const { taskId } = useParams()
   if (taskId) return <AuditDetail key={taskId} taskId={taskId} />
@@ -127,8 +139,8 @@ function AuditDetail({ taskId }: { taskId: string }) {
 
   const events = useMemo(() => {
     const merged = new Map<string, TaskEvent>()
-    for (const e of backlog.data?.items ?? []) merged.set(`${e.id}-${e.ts}`, e)
-    for (const e of socket.events) merged.set(`${e.id}-${e.ts}`, e)
+    for (const e of backlog.data?.items ?? []) merged.set(`${e.id}-${eventTimestamp(e)}`, e)
+    for (const e of socket.events) merged.set(`${e.id}-${eventTimestamp(e)}`, e)
     return [...merged.values()].sort((a, b) => (a.id ?? 0) - (b.id ?? 0)).slice(-200)
   }, [backlog.data, socket.events])
 
@@ -253,7 +265,7 @@ function AuditDetail({ taskId }: { taskId: string }) {
           <div className="max-h-80 space-y-1 overflow-auto font-mono text-xs">
             {events.slice(-120).map((e, i) => (
               <div key={`${e.id}-${i}`} className="flex gap-2">
-                <span className="shrink-0 text-slate-500">{new Date(e.ts).toLocaleTimeString()}</span>
+                <span className="shrink-0 text-slate-500">{eventClock(e)}</span>
                 <span className="shrink-0 text-sky-400">{e.type}</span>
                 <span className="truncate text-slate-400">{JSON.stringify(e.payload)}</span>
               </div>
