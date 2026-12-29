@@ -1,6 +1,6 @@
 # 架构说明
 
-适用于 CodeSentinel `0.1.0` 预览版。本文对应当前 `src/` 工作树；数字为 `core/config.py` 中的源码
+适用于 CodeSentinel `0.2.0` 预览版。本文对应当前 `src/` 工作树；数字为 `core/config.py` 中的源码
 默认值。本文只描述通用正确性、质量、性能与兼容性分析，以及平台自身的防护。CodeSentinel **不是**
 漏洞扫描器，不提供漏洞利用、攻击或外部探测能力。
 
@@ -44,6 +44,8 @@ discovery ──> scanner                         基础层 ──> core
 - `workflow` 编排阶段并通过 `storage` 持久化，不导入 `api` 或 `cli`；`services` 是唯一组装层，
   `api` 与 `cli` 只调用服务；`worker` 在租约保护下调用 `workflow.run`；`plugins` 只通过
   `PluginRegistry` 注册分析器与规则。
+- `reporting/snapshots.py` 只是对已保存报告 JSON 及其所属任务的只读投影；比较不重扫项目、
+  不重建报告，也不读取 worktree。
 
 ## 十五阶段状态机
 
@@ -129,6 +131,46 @@ Git、模型调用、文件写入与 SQL 提交不构成同一事务。
 `patch_generated → applied → executed → tests_passed → succeeded | rejected | rolled_back | failed`。
 事件经脱敏后写入环形缓冲与 `event_log`，并通过 WebSocket 推送；数据库是权威来源，推送只是唤醒。
 
+### 报告快照与比较
+
+`ReportService.compare` 与 `summary_export` 通过 `ReportRepository.snapshots` 用一条 SELECT 一次读入
+两份已保存快照：把 `audit_reports` 与 `audit_tasks` 联结，取报告 ID、任务 ID、项目 ID、任务状态与
+`content_json`。不重扫、不重建，也不读取工作区。`by_task=True`（CLI）按任务 ID 查找；HTTP 与 Web
+面板按报告 ID 查找。缺失的报告不会按需生成；按任务查找遇到同一任务有多份报告时直接拒绝。
+
+`reporting/snapshots.py::Snapshot` 只投影报告身份（`report_id`、`task_id`、内嵌的
+`task.id`/`task.status`、`project.id`、`tool.version`）、`summary.total_findings`、
+`summary.degraded`、`findings[]`（`id`、`rule_id`、`category`、`location.path`、`line`、`column`、
+`severity`、`status`、`verified`、`title`）与 `analyzers[]`（`name`、`ran`）。名称必须为非空字符串，
+计数为非负严格整数，`line` 为 ≥ 1 的严格整数，`column` 为 ≥ 0 的严格整数或 null，`verified` 为严格
+布尔。校验会拒绝任务 ID 不一致、总数与发现条数不符、发现 ID 重复、身份与存储的报告/任务/项目
+不符，以及任一方状态不是 `completed`；错误只输出固定消息，不回显报告内容。两边必须是同一项目、
+两个不同任务的 `completed` 快照；工具版本可以不同。
+
+发现按精确元组 `(rule_id, category, path, line, column)` 匹配；null 列与 0 列不同，同一快照内键
+重复会报冲突。`added` 表示只在目标中出现，`removed` 表示只在基线中出现，`changed` 表示 severity、
+status 或证据布尔 `verified` 有差异，`unchanged` 表示三者都相同；`title` 不参与比较。因此位置移
+动表现为一条移除加一条新增，移除不是修复证明。排序依次为类型（`added`、`changed`、`removed`、
+`unchanged`）、严重度、路径、行号、列号（null 记为 -1）、规则 ID、类别。警告是由元数据生成的固定
+字符串：始终有精确位置与移动提示，另有报告降级、工具版本不同、实际运行分析器集合不同，以及存在
+跳过的分析器或分析器清单为空。
+
+`counts`（added、changed、removed、unchanged）与 `added_by_severity`（固定 P0–P4 键）始终覆盖整个
+比较；`kind`、`page`、`page_size`（1–100）只切片 `items`、`total` 与 `pages`。`exceeds_threshold`
+检查 `added_by_severity` 中是否有严重度排序不高于阈值的项，因此 CLI `--fail-on-new` 能看到整个比较
+里的每一条新增观察，包括未确认或模型提议的候选，不受过滤与分页影响；仅有严重度变化属于 `changed`，
+绝不计为新增。退出码 3 只是门禁信号，不是合格认证。
+
+`Snapshot.counts_only()` 按固定键新建对象：`total_findings`、`by_severity`（P0–P4）、`by_status`
+（全部 `FindingStatus` 值）、`evidence_matched`（`verified` 为真的条数）、`degraded_reports`（0 或 1）、
+`analyzers_run` 与 `analyzers_skipped`。键来自枚举而非报告字符串，对象中不含代码、路径、发现 ID、
+标题、任务 ID 或报告 ID。它只描述单份已完结快照，绝不按需生成报告。`evidence_matched` 是证据标记，
+不是修复验证。`ReportService.export` 新增 `format=summary`，媒体类型 `application/json`，文件名固定
+`codesentinel-summary.json`；CLI `report -f summary` 打印同一对象，带 `-o` 时只新建文件。比较与摘要
+读取都是只读的；比较条目（发现 ID、标题、路径、规则 ID、状态、严重度）仍属私密报告数据。错误约定：
+报告缺失为 404；同一任务、跨项目、未完结、快照不一致或有歧义、按任务遇到多份报告为 409；非法
+kind、分页或标识为 422。
+
 ## 扩展契约
 
 - **阶段模块。** `StageHandlers` 组合 `EvidenceSteps(AnalysisSteps)`、`ExecutionSteps` 与
@@ -154,16 +196,19 @@ Git、模型调用、文件写入与 SQL 提交不构成同一事务。
 
 ## 接口
 
-- **CLI：** `init`、`scan`、`audit`、`fix`、`test`、`report`、`status`、`resume`、
+- **CLI：** `init`、`scan`、`audit`、`fix`、`test`、`report`、`compare`、`status`、`resume`、
   `config get|set`、`doctor`、`serve`、`version`；全局 `--json`、`--config`、`--data-dir`、
   `--verbose`。
 - **API 基路径 `/api/v1`：** `health`、`doctor`、`config`、`providers`、`plugins`、`projects`、
   `audits`（`/resume`、`/findings`、`/agents`、`/workflow`、`/report`、`/events`）、`findings`
-  （`/suppress`、`/repair`）、`repairs`、`reports`、`events`、WebSocket
+  （`/suppress`、`/repair`）、`repairs`、`reports`（`/{report_id}/compare`、
+  `/export?format=summary`）、`events`、WebSocket
   `/api/v1/ws/tasks/{task_id}`，以及 `/docs`、`/api/v1/openapi.json`。错误包体：
   `{"error": {"code", "message", "details"}}`。
 - **输出文件：** 报告写入 `data_dir/reports/<task_id>.json|.md`，沙箱审计日志写入
-  `data_dir/logs/sandbox_audit.jsonl`，worktree 位于 `data_dir/workspaces/`。
+  `data_dir/logs/sandbox_audit.jsonl`，worktree 位于 `data_dir/workspaces/`。比较与 `summary`
+  导出不重建报告、不更改审计记录。应用启动仍会按需初始化目录与迁移数据库；
+  `report -f summary -o FILE` 要求指定新的文件。
 
 ## 平台防护与限制
 

@@ -1,4 +1,4 @@
-# Verification map / 验证索引 · 0.1.0 preview
+# Verification map / 验证索引 · 0.2.0 preview
 
 This page maps each area to its verification entry points. It is not a snapshot of a developer machine or a release sign-off. Run the checks against the **same revision**. Look up the corresponding [GitHub Actions run](https://github.com/lhsll/CodeSentinel/actions/workflows/ci.yml) and review the remaining [release criteria](RELEASE_CHECKLIST.md).
 
@@ -17,6 +17,12 @@ This page maps each area to its verification entry points. It is not a snapshot 
 | 8 | Console, mobile layout and offline states / 控制台、移动布局及离线状态 | `frontend/src/test`, [Playwright](../frontend/e2e/README.md) |
 | 9 | Coverage, failure handling and execution limits / 覆盖率、故障及执行边界 | `scripts/coverage_gate.py`, `tests/security`, `tests/unit/test_sandbox.py`, `scripts/oci_smoke.py` |
 | 10 | Distribution, installation and deployment / 构建、安装与部署 | `scripts/build_wheel.py`, `frontend/scripts/installed-smoke.mjs`, [deployment](DEPLOYMENT.md), [CI](../.github/workflows/ci.yml) |
+
+## Snapshot checks / 报告对比复验
+
+- Run `tests/unit/test_snapshots.py` and `tests/integration/test_report_views.py` for exact site identity, pagination, exit thresholds, snapshot isolation, malformed data and counts-only projections. Review `frontend/src/test/reportComparison.test.tsx` for stale responses, filters and baseline selection.
+- Run `frontend/scripts/installed-smoke.mjs` against a clean wheel. Check the second audit of the untouched original against the first worktree repair. Verify CLI/API agreement, actual downloads, narrow tables and the original Git state. `scripts/postgres_smoke.py` exercises comparison after a reopen only in the disposable CI service.
+- 升级前后在同一临时数据目录对合成样例各执行一次 `audit`；旧任务仍可查看和比较、版本差异有提示、旧快照不变。只分享必要的统计数字，完整对比结果属于私有资料。
 
 ## Interpreting results / 如何理解结果
 

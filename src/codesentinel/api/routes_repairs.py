@@ -53,7 +53,22 @@ def get_report(report_id: str, container: AppContainer = Depends(get_container))
     return container.reports.get(report_id)
 
 
-@reports_router.get("/{report_id}/export", summary="Export a report as markdown or JSON")
+@reports_router.get("/{report_id}/compare", summary="Compare two saved reports for one project")
+def compare_reports(
+    report_id: str,
+    baseline: str = Query(min_length=1, max_length=64, description="Baseline report ID"),
+    kind: str = Query(default="all", description="all | added | changed | removed | unchanged"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    """Compare completed snapshots. Removal means not observed here, not a verified fix."""
+    return container.reports.compare(report_id, baseline, kind=kind, page=page, page_size=page_size)
+
+
+@reports_router.get(
+    "/{report_id}/export", summary="Download Markdown, private JSON or counts only (summary)"
+)
 def export_report(
     report_id: str,
     format: str = Query(default="markdown"),

@@ -19,7 +19,7 @@ const server = createServer((req, res) => {
   const base = { 'X-Fixture-Data': 'true', 'Cache-Control': 'no-store' }
   if (url.pathname === '/api/v1/health') {
     res.writeHead(200, { ...base, 'Content-Type': 'application/json' })
-    res.end(JSON.stringify({ status: 'ok', version: '0.1.0-fixture', database: 'ok', providers_available: ['fixture-provider'], time: '2026-01-01T00:00:00Z' }))
+    res.end(JSON.stringify({ status: 'ok', version: '0.2.0-fixture', database: 'ok', providers_available: ['fixture-provider'], time: '2026-01-01T00:00:00Z' }))
     return
   }
   const exportMatch = url.pathname.match(/^\/api\/v1\/reports\/([^/]+)\/export$/)

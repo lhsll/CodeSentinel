@@ -37,3 +37,14 @@ it('nests report headings under the report card and shows only image labels', ()
   expect(html).not.toContain('<img')
   expect(html).toContain('chart')
 })
+
+it('keeps each embedded table in its own keyboard-accessible scrolling region', () => {
+  const sample = '| A | B |\n| - | - |\n| 1 | 2 |'
+  const root = document.createElement('div')
+  root.innerHTML = renderMarkdown(sample + '\n\n' + sample, true)
+  const tables = root.querySelectorAll('.table-scroll[role="region"][tabindex="0"] > table')
+  expect(tables).toHaveLength(2)
+  expect(tables[1].parentElement?.getAttribute('aria-label')).toBe('Report table 2')
+  expect(tables[0].querySelector('td')?.textContent).toBe('1')
+  expect(renderMarkdown(sample)).not.toContain('table-scroll')
+})

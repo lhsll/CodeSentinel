@@ -88,5 +88,15 @@ export function renderMarkdown(md: string, embedded = false): string {
     el.replaceWith(heading)
   }
   for (const img of template.content.querySelectorAll('img')) img.replaceWith(img.alt)
+  // Keep table semantics and horizontal scrolling local to each wide report table.
+  template.content.querySelectorAll('table').forEach((table, i) => {
+    const region = document.createElement('div')
+    region.className = 'table-scroll'
+    region.tabIndex = 0
+    region.setAttribute('role', 'region')
+    region.setAttribute('aria-label', `Report table ${i + 1}`)
+    table.replaceWith(region)
+    region.append(table)
+  })
   return template.innerHTML
 }

@@ -215,8 +215,51 @@ export interface Report {
   }
   project?: { name?: string; root_path?: string }
   project_name?: string | null
+  project_id?: string | null
+  task_status?: string | null
   content?: Record<string, unknown>
   markdown?: string
+}
+
+export type ComparisonKind = 'added' | 'changed' | 'removed' | 'unchanged'
+
+export interface SnapshotHit {
+  id: string
+  rule_id: string
+  category: string
+  path: string
+  line: number
+  column: number | null
+  severity: Severity
+  status: FindingStatus
+  verified: boolean
+  title: string
+}
+
+export interface ReportComparisonCounts {
+  added: number
+  removed: number
+  changed: number
+  unchanged: number
+}
+
+export interface ReportComparisonItem {
+  kind: ComparisonKind
+  before: SnapshotHit | null
+  after: SnapshotHit | null
+}
+
+export interface ReportComparison {
+  report_id: string
+  baseline_id: string
+  counts: ReportComparisonCounts
+  added_by_severity?: Partial<Record<Severity, number>>
+  warnings: string[]
+  items: ReportComparisonItem[]
+  page: number
+  page_size: number
+  total: number
+  pages: number
 }
 
 export interface TaskEvent {

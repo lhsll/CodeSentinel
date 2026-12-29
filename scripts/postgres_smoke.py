@@ -50,7 +50,16 @@ def check() -> None:
             assert reopened.reports.get_by_task(key)["content"]["task"]["id"] == key
             findings = reopened.findings.list(task_id=key)["items"]
             assert any(f["rule_id"] == "CS-B001" for f in findings)
-            print("Postgres: fresh migration, audit, reopen, findings and report OK")
+            (src / "sample.py").write_text("def record(x):\n    return [x]\n")
+            second = reopened.audits.create(path=str(src))["id"]
+            assert asyncio.run(reopened.audits.run(second))["status"] == "completed"
+            delta = reopened.reports.compare(second, key, by_task=True)
+            assert any(
+                item["kind"] == "removed" and item["before"]["rule_id"] == "CS-B001"
+                for item in delta["items"]
+            )
+            assert "sample.py" not in reopened.reports.summary_export(second, by_task=True)
+            print("Postgres: fresh migration, audit, reopen, findings, comparison and counts OK")
         finally:
             reopened.close()
 

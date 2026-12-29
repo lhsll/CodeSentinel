@@ -12,6 +12,7 @@ import typer
 from codesentinel import __version__
 from codesentinel.cli import render
 from codesentinel.cli.context import CliContext
+from codesentinel.core.enums import Severity
 from codesentinel.core.errors import CodeSentinelError
 from codesentinel.core.logging import configure_logging
 
@@ -428,13 +429,31 @@ def report_command(
     ctx: typer.Context,
     json_output: bool = typer.Option(False, "--json", help="Machine-readable JSON output"),
     task_id: str = typer.Option(..., "--task", help="Audit task ID"),
-    fmt: str = typer.Option("markdown", "--format", "-f", help="markdown | json"),
+    fmt: str = typer.Option(
+        "markdown", "--format", "-f", help="markdown | json | summary (counts only)"
+    ),
     output: str | None = typer.Option(None, "--output", "-o", help="Write report to file"),
 ) -> None:
-    """Generate or print the audit report for a task."""
+    """Generate a private report or export counts from a completed snapshot."""
     _apply_json(ctx, json_output)
     c = _cli(ctx)
+    if fmt not in ("markdown", "md", "json", "summary"):
+        raise typer.BadParameter("Choose markdown, md, json or summary", param_hint="--format")
     try:
+        if fmt == "summary":
+            counts = c.container().reports.summary_export(task_id, by_task=True)
+            if output:
+                try:
+                    with Path(output).open("x", encoding="utf-8") as dest:
+                        dest.write(counts)
+                except OSError:
+                    render.print_error("Cannot create summary; specify a new writable file")
+                    raise typer.Exit(code=1) from None
+            if not output or c.json_output:
+                typer.echo(counts)
+            else:
+                typer.echo("Counts-only summary written.")
+            return
         report = c.container().reports.ensure_for_task(task_id)
     except CodeSentinelError as exc:
         raise _fail(exc) from exc
@@ -450,6 +469,39 @@ def report_command(
             render.console.print(f"report written to {output}")
     else:
         print(content)
+
+
+@app.command("compare")
+def compare_command(
+    ctx: typer.Context,
+    task: str = typer.Option(..., "--task", help="Target task ID"),
+    baseline: str = typer.Option(..., "--baseline", help="Baseline task ID from the same project"),
+    kind: str = typer.Option("all", help="all | added | changed | removed | unchanged"),
+    page: int = typer.Option(1, min=1),
+    page_size: int = typer.Option(20, min=1, max=100),
+    fail_on_new: Severity | None = typer.Option(
+        None,
+        "--fail-on-new",
+        help="Exit 3 for any new observation at this severity or higher, even on other pages",
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Machine-readable JSON output"),
+) -> None:
+    """Compare two completed audit snapshots by exact rule and location. No rescan."""
+    _apply_json(ctx, json_output)
+    c = _cli(ctx)
+    try:
+        reports = c.container().reports
+        delta = reports.compare(
+            task, baseline, by_task=True, kind=kind, page=page, page_size=page_size
+        )
+    except CodeSentinelError as exc:
+        raise _fail(exc) from exc
+    if c.json_output:
+        typer.echo(json.dumps(delta, ensure_ascii=True))
+    else:
+        render.comparison(delta)
+    if fail_on_new is not None and reports.exceeds_threshold(delta, fail_on_new):
+        raise typer.Exit(code=3)
 
 
 # ---- status / resume ----------------------------------------------------

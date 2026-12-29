@@ -1,6 +1,6 @@
 # CodeSentinel
 
-**Autonomous AI Code Auditor & Repair Engine** · `0.1.0` local preview · [中文快速上手](#中文快速上手) · [Release criteria](docs/RELEASE_CHECKLIST.md)
+**Autonomous AI Code Auditor & Repair Engine** · `0.2.0` local preview · [中文快速上手](#中文快速上手) · [Release criteria](docs/RELEASE_CHECKLIST.md)
 
 CodeSentinel turns an ordinary software defect into a reviewable change. It records the source evidence, proposed diff, before/after tests and review separately. A completed audit does **not** mean all findings were repaired. No merge, push or in-place fix is performed.
 
@@ -36,7 +36,21 @@ codesentinel report --task "$TASK_ID" -f json -o report.json
 # For interrupted tasks only: codesentinel resume "$TASK_ID"
 ```
 
-**Wheel with the web app:** after building `frontend/dist`, run `python scripts/build_wheel.py`. In a new virtual environment install the resulting file with `python -m pip install ./dist/codesentinel-0.1.0-py3-none-any.whl`. The bundled wheel needs neither Node nor a checkout at runtime. Installing directly from source without the Vite step is sufficient for CLI/API only. No public package registry release is implied.
+**Wheel with the web app:** after building `frontend/dist`, run `python scripts/build_wheel.py`. In a new virtual environment install the resulting file with `python -m pip install ./dist/codesentinel-0.2.0-py3-none-any.whl`. The bundled wheel needs neither Node nor a checkout at runtime. Installing directly from source without the Vite step is sufficient for CLI/API only. No public package registry release is implied.
+
+## Compare audits / 比较审计结果
+
+New in `0.2.0`: run `audit` twice on the same registered project. Set `BASE_TASK` and `TASK_ID` to the two returned task IDs, in that order. The comparison uses the saved snapshots, not today's files.
+
+```sh
+codesentinel compare --baseline "$BASE_TASK" --task "$TASK_ID"
+codesentinel compare --baseline "$BASE_TASK" --task "$TASK_ID" --kind added --fail-on-new P1 --json
+codesentinel report --task "$TASK_ID" -f summary -o counts.json
+```
+
+The second command exits **3** for any newly observed P0/P1 finding, including candidates, even outside the displayed page. The third writes a **new** file with counts only. Review even aggregate statistics before sharing. Full reports and comparisons are private. No schema change is needed for reports from the previous preview. Stop the API and worker, back up the data directory, then update the CLI, API and worker together.
+
+控制台打开 **Reports**，选中目标报告，在同项目另一份已完成的报告旁点 **Pin baseline → Compare**。可以查看新增、变化、不再出现和未变四类，按历史页选择基线。按规则、类别和文件行列精确匹配，移动代码可能造成一增一减；不再出现不等于已修复。仅需统计时点 **Download counts only**，不要公开完整报告和对比详情。升级前请停服务并备份数据，CLI、API 和 Worker 一起更新。
 
 ## Reading the result / 如何判读
 
@@ -58,9 +72,9 @@ codesentinel report --task "$TASK_ID" -f json -o report.json
 
 ### Console walkthrough / 控制台示例
 
-The installed console ran `examples/cart`, a synthetic example in which two calls share a list. These are real screenshots, not mockups. Task identifiers, paths and timing details are masked; the workflow image stops before the raw event log. The patch and test results are unchanged. No live model or container was used for this example.
+The installed console ran `examples/cart`, a synthetic example in which two calls share a list. These are real screenshots of the original `0.1.0` preview, not mockups of the new comparison view. Task identifiers, paths and timing details are masked; the workflow image stops before the raw event log. The patch and test results are unchanged. No live model or container was used for this example.
 
-以下截图来自安装版实际运行的 `examples/cart` 样例：两个调用意外共享同一个列表。任务编号、路径与时间已隐去，流程图裁去了原始事件日志，补丁和测试结果保持原样。本例不涉及生产数据、真实模型或容器验证。
+以下截图来自 `0.1.0` 预览版实际运行的 `examples/cart` 样例，不展示新增的对比界面：两个调用意外共享同一个列表。任务编号、路径与时间已隐去，流程图裁去了原始事件日志，补丁和测试结果保持原样。本例不涉及生产数据、真实模型或容器验证。
 
 ![Installed console, synthetic cart example](docs/images/dashboard.png)
 ![Regression evidence for the cart patch](docs/images/repair.png)

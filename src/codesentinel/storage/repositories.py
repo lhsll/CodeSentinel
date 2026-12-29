@@ -319,11 +319,30 @@ class ReportRepository:
     def get(self, report_id: str) -> AuditReport | None:
         return self.s.get(AuditReport, report_id)
 
+    def snapshots(
+        self, keys: tuple[str, ...], *, by_task: bool
+    ) -> list[tuple[str, str, str, str, dict[str, Any]]]:
+        """Select both snapshots and their owning tasks in a single read statement."""
+        key = AuditReport.task_id if by_task else AuditReport.id
+        rows = self.s.execute(
+            select(
+                AuditReport.id,
+                AuditReport.task_id,
+                AuditTask.project_id,
+                AuditTask.status,
+                AuditReport.content_json,
+            )
+            .join(AuditTask, AuditReport.task_id == AuditTask.id)
+            .where(key.in_(keys))
+            .limit(len(keys) + 1)
+        )
+        return [(row[0], row[1], row[2], row[3], row[4]) for row in rows]
+
     def get_by_task(self, task_id: str) -> AuditReport | None:
         return self.s.scalar(
             select(AuditReport)
             .where(AuditReport.task_id == task_id)
-            .order_by(AuditReport.created_at.desc())
+            .order_by(AuditReport.created_at.desc(), AuditReport.id.desc())
             .limit(1)
         )
 
@@ -332,7 +351,7 @@ class ReportRepository:
         rows = list(
             self.s.scalars(
                 select(AuditReport)
-                .order_by(AuditReport.created_at.desc())
+                .order_by(AuditReport.created_at.desc(), AuditReport.id.desc())
                 .offset(offset)
                 .limit(limit)
             )

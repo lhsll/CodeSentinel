@@ -1,6 +1,6 @@
 # Architecture
 
-Applies to CodeSentinel `0.1.0` preview. This document reflects the current `src/` working tree;
+Applies to CodeSentinel `0.2.0` preview. This document reflects the current `src/` working tree;
 numbers quoted are source defaults in `core/config.py`. It covers only general correctness, quality,
 performance, and compatibility analysis plus the platform's own safeguards. CodeSentinel is **not**
 a vulnerability scanner and provides no exploit, attack, or external probing capability.
@@ -46,6 +46,8 @@ discovery ──> scanner                         foundation ──> core
 - `workflow` orchestrates stages and persists through `storage`; it never imports `api` or `cli`.
 - `services` is the only composition layer. `api` and `cli` call services. `worker` calls
   `workflow.run` under a lease. `plugins` registers analyzers/rules through `PluginRegistry` only.
+- `reporting/snapshots.py` is a read-only projection over saved report JSON and its owning task;
+  comparison never rescans the project, rebuilds reports, or reads worktrees.
 
 ## Stages (deterministic 15-stage state machine)
 
@@ -138,6 +140,57 @@ verified`, with `failed`, `unresolved`, `suppressed` branches) and every change 
 succeeded | rejected | rolled_back | failed`. Events are redacted, ring-buffered, persisted, and
 streamed over WebSocket; the database remains authoritative and delivery is only a wakeup.
 
+### Report snapshots and comparison
+
+`ReportService.compare` and `summary_export` read both saved snapshots in one SELECT through
+`ReportRepository.snapshots`, joining `audit_reports` to `audit_tasks` for report ID, task ID,
+project ID, task status, and `content_json`. Nothing is rescanned, rebuilt, or read from the
+workspace. `by_task=True` (CLI) keys on task IDs; HTTP and the Web panel key on report IDs. A
+missing report is not built on demand, and a task with more than one report is rejected for
+task-keyed lookup.
+
+`reporting/snapshots.py::Snapshot` projects only report identity (`report_id`, `task_id`, embedded
+`task.id`/`task.status`, `project.id`, `tool.version`), `summary.total_findings`,
+`summary.degraded`, `findings[]` (`id`, `rule_id`, `category`, `location.path`, `line`, `column`,
+`severity`, `status`, `verified`, `title`), and `analyzers[]` (`name`, `ran`). Names must be
+nonempty strings, counts nonnegative strict integers, `line` a strict integer ≥ 1, `column` a
+strict integer ≥ 0 or null, and `verified` a strict boolean. Validation rejects mismatched task
+IDs, a total that differs from the finding count, duplicate finding IDs, an identity that differs
+from the stored report/task/project, or either status not `completed`; errors carry fixed messages
+and never echo report content. Both sides must be `completed` snapshots of the same project from
+different tasks; tool versions may differ.
+
+Findings are matched on the exact tuple `(rule_id, category, path, line, column)`; a null column is
+distinct from column 0, and duplicate keys inside one snapshot raise a conflict. `added` means
+present only in the target, `removed` only in the baseline, `changed` means severity, status, or
+the evidence boolean `verified` differs, and `unchanged` means all three agree; `title` is not
+compared. Moving a location therefore yields one removal and one addition, and a removal is not
+proof of a fix. Changes are ordered by kind (`added`, `changed`, `removed`, `unchanged`), severity
+rank, path, line, column (null as -1), rule ID, and category. Warnings are fixed strings derived
+from metadata: exact locations and movement always, plus degraded reports, differing tool
+versions, differing sets of analyzers that ran, and any skipped analyzer or empty analyzer
+inventory.
+
+`counts` (added, changed, removed, unchanged) and `added_by_severity` (fixed P0–P4 keys) always
+cover the entire comparison; `kind`, `page`, and `page_size` (1–100) only slice `items`, `total`,
+and `pages`. `exceeds_threshold` checks `added_by_severity` for any severity rank at or below the
+threshold, so CLI `--fail-on-new` sees every added observation in the whole comparison, including
+unconfirmed or model-proposed candidates, independent of filter and page; severity-only changes
+are `changed` and never count as new. Exit code 3 is a gate signal, not a certification.
+
+`Snapshot.counts_only()` constructs a new object with fixed keys: `total_findings`,
+`by_severity` (P0–P4), `by_status` (all `FindingStatus` values), `evidence_matched` (count of
+`verified` true), `degraded_reports` (0 or 1), `analyzers_run`, and `analyzers_skipped`. Keys come
+from enums, not report strings, and no code, paths, finding IDs, titles, task IDs, or report IDs
+appear in it. It describes a single completed snapshot and never builds one. `evidence_matched` is
+the evidence flag, not repair verification. `ReportService.export` adds `format=summary` with media
+type `application/json` and fixed filename `codesentinel-summary.json`; CLI `report -f summary`
+prints the same object and, with `-o`, creates a new file only. Comparison and summary reads are
+read-only; comparison items (finding IDs, titles, paths, rule IDs, statuses, severities) remain
+private report data. Errors are 404 for missing reports, 409 for same-task, cross-project,
+non-completed, inconsistent, ambiguous, or multi-report-per-task cases, and 422 for invalid kind,
+paging, or identifiers.
+
 ## Extension contracts
 
 - **Stage modules.** `StageHandlers` mixes `EvidenceSteps(AnalysisSteps)`, `ExecutionSteps`, and
@@ -168,14 +221,18 @@ streamed over WebSocket; the database remains authoritative and delivery is only
 
 ## Interfaces
 
-- **CLI:** `init`, `scan`, `audit`, `fix`, `test`, `report`, `status`, `resume`, `config get|set`,
-  `doctor`, `serve`, `version`; global `--json`, `--config`, `--data-dir`, `--verbose`.
+- **CLI:** `init`, `scan`, `audit`, `fix`, `test`, `report`, `compare`, `status`, `resume`,
+  `config get|set`, `doctor`, `serve`, `version`; global `--json`, `--config`, `--data-dir`,
+  `--verbose`.
 - **API base `/api/v1`:** `health`, `doctor`, `config`, `providers`, `plugins`, `projects`,
   `audits` (`/resume`, `/findings`, `/agents`, `/workflow`, `/report`, `/events`), `findings`
-  (`/suppress`, `/repair`), `repairs`, `reports`, `events`, WebSocket `/api/v1/ws/tasks/{task_id}`,
+  (`/suppress`, `/repair`), `repairs`, `reports` (`/{report_id}/compare`,
+  `/export?format=summary`), `events`, WebSocket `/api/v1/ws/tasks/{task_id}`,
   `/docs`, `/api/v1/openapi.json`. Errors: `{"error": {"code", "message", "details"}}`.
 - **Outputs:** reports under `data_dir/reports/<task_id>.json|.md`, sandbox audit log
-  `data_dir/logs/sandbox_audit.jsonl`, worktrees under `data_dir/workspaces/`.
+  `data_dir/logs/sandbox_audit.jsonl`, worktrees under `data_dir/workspaces/`. Comparison and
+  `summary` exports do not regenerate reports or modify audit rows. Normal application startup
+  can still initialize directories and migrate the database. `report -f summary -o FILE` requires a new file.
 
 ## Platform safeguards and limits
 

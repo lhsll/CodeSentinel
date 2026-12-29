@@ -46,7 +46,9 @@
   .report-md code { @apply rounded bg-slate-800 px-1 py-0.5 font-mono text-xs text-sky-200; }
   .report-md pre { @apply my-2 overflow-x-auto rounded-lg border border-slate-800 bg-ink-950 p-3 text-xs; }
   .report-md pre code { @apply bg-transparent p-0 text-slate-200; }
-  .report-md table { @apply my-3 w-full border-collapse text-xs; }
+  .report-md { overflow-wrap: anywhere; }
+  .report-md .table-scroll { @apply my-3 max-w-full overflow-x-auto; }
+  .report-md table { @apply w-full border-collapse text-xs; overflow-wrap: normal; }
   .report-md th, .report-md td { @apply border border-slate-800 px-2 py-1 text-left; }
   .report-md th { @apply bg-slate-800/60 text-slate-300; }
   .report-md hr { @apply my-4 border-slate-800; }

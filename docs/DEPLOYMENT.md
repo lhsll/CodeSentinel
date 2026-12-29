@@ -1,8 +1,12 @@
-# CodeSentinel 0.1.0 容器部署 / Container deployment
+# CodeSentinel 0.2.0 容器部署 / Container deployment
 
-适用于 CodeSentinel `0.1.0`的单机本地预览。覆盖两类镜像：用 Docker Compose
+适用于 CodeSentinel `0.2.0`的单机本地预览。覆盖两类镜像：用 Docker Compose
 运行平台控制台，以及用宿主机 rootless Podman 提供未受信测试的离线沙箱镜像。平台容器本身不是
 未受信测试沙箱，本方案也不面向公网、多用户或多机部署。
+
+**升级 / Upgrading.** 应用镜像为 `codesentinel:0.2.0`。独立的 `localhost/codesentinel-test:0.1.0` 是测试运行环境，不随本次应用升级重新打标。先停 API 和 worker 并私下备份整个数据目录，不要删除卷。本次没有新增数据库迁移；如需回退，停机后使用升级前匹配的镜像和数据备份，另存升级后的新结果。
+
+The application image is `codesentinel:0.2.0`. The offline test runner has its own version; do not retag it. Stop the API and worker together and back up the entire data directory privately. Keep the volume. There is no new schema revision. For rollback, preserve any new results separately, then use the previous matching application and data backup with both services stopped.
 
 ## 中文
 
@@ -42,7 +46,7 @@ curl -fsS http://127.0.0.1:8765/api/v1/health
   `wheel` 调用 `scripts/build_wheel.py` 把前端产物和迁移脚本打进 wheel；`runtime` 用 `uv sync --locked`
   安装锁定依赖并安装该 wheel，以 uid/gid `10001:10001` 运行，提供回环 `/api/v1/health` 健康检查。
   构建期需要访问基础镜像仓库、npm、PyPI 和 Debian 软件源；不要把密钥放进 `--build-arg`。
-  可选 `docker build --build-arg WITH_DEV_EXTRAS=1 -t codesentinel:0.1.0 .` 安装 `dev` extra，
+  可选 `docker build --build-arg WITH_DEV_EXTRAS=1 -t codesentinel:0.2.0 .` 安装 `dev` extra，
   让 ruff/mypy 适配器可用；默认镜像里 `doctor` 的 `analyzers` 为 `warn`，总体 `degraded`。
 - **网络模式**：`compose.yaml` 使用 `network_mode: host`，不发布端口。原因是 `serve` 拒绝非回环
   绑定（错误 `serve is loopback only`），而 bridge 端口映射无法到达容器内只监听回环的进程；
@@ -134,7 +138,7 @@ uv sync --locked --python 3.13
 
 破坏性警告（仅在确认数据不再需要或已有备份后手动执行，不要放入日常启动/停止流程）：
 `docker compose down -v` 会删除命名卷 `codesentinel-data`，其中的 SQLite 数据库、worktree、报告和
-日志都会丢失；`docker rmi codesentinel:0.1.0` 和 `podman rmi localhost/codesentinel-test:0.1.0`
+日志都会丢失；`docker rmi codesentinel:0.2.0` 和 `podman rmi localhost/codesentinel-test:0.1.0`
 分别删除本地镜像。常规停止只需 `docker compose down`，它会保留数据卷。
 
 ### 验证范围与未实测项
@@ -148,7 +152,7 @@ uv sync --locked --python 3.13
 
 ## English
 
-Applies to CodeSentinel `0.1.0` as a single-host local preview. It covers two
+Applies to CodeSentinel `0.2.0` as a single-host local preview. It covers two
 images: the platform console run with Docker Compose, and the offline untrusted-test sandbox image built
 with rootless Podman on the host. The platform container is not an untrusted-test sandbox, and this setup
 is not intended for public, multi-user or multi-host deployment.
@@ -191,7 +195,7 @@ remove the containers while keeping the data volume with `docker compose down`.
   wheel; `runtime` installs locked dependencies with `uv sync --locked`, installs that wheel and runs as
   uid/gid `10001:10001` with a loopback `/api/v1/health` health check. The build needs network access to
   base-image registries, npm, PyPI and the Debian archive; do not pass secrets through `--build-arg`.
-  Optional: `docker build --build-arg WITH_DEV_EXTRAS=1 -t codesentinel:0.1.0 .` installs the `dev` extra
+  Optional: `docker build --build-arg WITH_DEV_EXTRAS=1 -t codesentinel:0.2.0 .` installs the `dev` extra
   for the optional ruff/mypy adapters; otherwise `doctor` reports `analyzers: warn` and overall `degraded`.
 - **Networking**: `compose.yaml` uses `network_mode: host` and publishes no ports. `serve` rejects any
   non-loopback bind host (`serve is loopback only`), and a bridge port mapping cannot reach a process that
@@ -295,7 +299,7 @@ into the container; do not pass credentials as `--build-arg`.
 
 Destructive warning (run manually only after confirming the data is expendable or backed up, and keep it
 out of daily start/stop flows): `docker compose down -v` deletes the named volume `codesentinel-data`,
-including the SQLite database, worktrees, reports and logs; `docker rmi codesentinel:0.1.0` and
+including the SQLite database, worktrees, reports and logs; `docker rmi codesentinel:0.2.0` and
 `podman rmi localhost/codesentinel-test:0.1.0` delete the local images. A normal stop is
 `docker compose down`, which keeps the data volume.
 

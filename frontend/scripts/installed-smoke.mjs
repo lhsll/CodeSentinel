@@ -151,6 +151,37 @@ try {
   await page.setViewportSize({width:390,height:844})
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth), 'mobile layout overflow')
   await shot('mobile')
+  // Audit the unchanged original a second time. Its finding is no longer
+  // labelled verified: that label applied to the first audit's disposable copy.
+  const next = JSON.parse(run(cli, ['audit', root, '--json'])).task
+  assert.notEqual(next.id, key)
+  assert.equal(next.status, 'completed')
+  const target = await get('reports/by-task/' + next.id)
+  const cliDelta = JSON.parse(run(cli, ['compare','--task',next.id,'--baseline',key,'--json']))
+  const apiDelta = await get(`reports/${target.id}/compare?baseline=${report.id}`)
+  assert.deepEqual(cliDelta, apiDelta)
+  assert.ok(cliDelta.items.some(i => i.kind === 'changed' && i.before.id === item.id && i.after.status === 'confirmed'))
+  await page.goto(`${base}/reports?task=${next.id}`)
+  await page.getByTestId(`report-baseline-${report.id}`).click()
+  await page.getByRole('button',{name:'Compare',exact:true}).click()
+  const changed = page.getByTestId('compare-count-changed')
+  assert.equal(Number(await changed.innerText()), cliDelta.counts.changed)
+  await page.getByLabel('Category',{exact:true}).selectOption('changed')
+  await page.getByTestId('compare-warnings').waitFor()
+  assert.equal(await page.getByRole('list',{name:'Comparison items'}).getByRole('listitem').count(), cliDelta.counts.changed)
+  for (const width of [320, 360, 390, 768, 1440]) {
+    await page.setViewportSize({width, height:844})
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth), `comparison overflows at ${width}px`)
+    assert.ok(await page.locator('.report-md .table-scroll > table').count() > 0)
+  }
+  const receipt = page.waitForEvent('download')
+  await page.getByRole('link',{name:'Download counts only'}).click()
+  const file = await receipt
+  assert.equal(file.suggestedFilename(),'codesentinel-summary.json')
+  const counts = JSON.parse(readFileSync(await file.path(), 'utf8'))
+  assert.equal(counts.total_findings,target.summary.total_findings)
+  assert.deepEqual(counts,JSON.parse(run(cli,['report','--task',next.id,'-f','summary','--json'])))
+  assert.ok(!JSON.stringify(counts).includes('cart'))
   assert.deepEqual(errors,[])
   assert.equal(git(['rev-parse','HEAD']),head)
   assert.equal(git(['status','--porcelain']),'')
@@ -159,7 +190,7 @@ try {
   const result={version:health.version,chrome:browser.version(),backend:'installed wheel',sample:'examples/cart (trusted, synthetic)',
     task:key,static_only:true,stage_records:task.workflow.stages.length,websocket_event_ids:frames.size,
     rule:item.rule_id,status:item.status,tests:repair.tests.map(({kind,passed,failed,exit_code})=>({kind,passed,failed,exit_code})),
-    checked:['8 pages', 'REST', 'WS', 'CLI status', 'JSON download', 'Markdown diff', 'Git HEAD + clean status + file hashes', 'worktree cleanup', 'settings save + reload', 'local doctor', 'protected policy fields']}
+    checked:['8 pages', 'REST', 'WS', 'CLI status', 'JSON download', 'mobile snapshot comparison', 'counts-only download', 'Markdown diff', 'Git HEAD + clean status + file hashes', 'worktree cleanup', 'settings save + reload', 'local doctor', 'protected policy fields']}
   writeFileSync(join(dir,'smoke.json'),JSON.stringify(result,null,2)+'\n')
   writeFileSync(join(dir,'cart.patch'),repair.patches[0].content)
   writeFileSync(join(dir,'cart-report.md'),report.markdown)

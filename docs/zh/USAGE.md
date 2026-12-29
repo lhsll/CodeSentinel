@@ -1,6 +1,6 @@
 # 使用说明
 
-适用于 CodeSentinel `0.1.0`。本文覆盖安装、配置、CLI、独立 worker、REST/Web 控制台、模型提供商、PostgreSQL、测试执行限制与排障。验收步骤和待验证项目见 [发布检查单](../RELEASE_CHECKLIST.md)。容器部署见 [部署说明](../DEPLOYMENT.md)。
+适用于 CodeSentinel `0.2.0`。本文覆盖安装、配置、CLI、独立 worker、REST/Web 控制台、模型提供商、PostgreSQL、测试执行限制与排障。验收步骤和待验证项目见 [发布检查单](../RELEASE_CHECKLIST.md)。容器部署见 [部署说明](../DEPLOYMENT.md)。
 
 ## 目的与适用场景
 
@@ -35,7 +35,7 @@ uv run codesentinel --version
 - `uv sync --locked` 按 `uv.lock` 解析依赖；不加 extra 也能运行核心 CLI/API。`dev` 安装 pytest、pytest-asyncio、pytest-cov、ruff、mypy、types-PyYAML；`treesitter` 安装 `tree-sitter` 与 python/javascript/typescript/go/java/rust 语法包；`postgres` 安装 `psycopg[binary]`。
 - 从源码运行 Web 控制台前必须构建前端（`npm run build` 执行 `tsc -b && vite build`，产物在 `frontend/dist`）。HTTP API 和 CLI 不依赖前端文件。
 - 源码树中 `serve` 会自动寻找 `frontend/dist`，通常不需要设置 `CODESENTINEL_FRONTEND_DIR`；显式设置该变量可以覆盖查找结果。
-- `python -m codesentinel` 与 `python -m codesentinel.worker` 都是可用入口；`uv run codesentinel --version` 输出 `codesentinel 0.1.0`。
+- `python -m codesentinel` 与 `python -m codesentinel.worker` 都是可用入口；`uv run codesentinel --version` 输出 `codesentinel 0.2.0`。
 
 ### 构建并安装 wheel（前端已内嵌）
 
@@ -46,8 +46,8 @@ cd /path/to/CodeSentinel
 cd frontend && npm ci && npm run build && cd ..
 python3 scripts/build_wheel.py --output dist
 # 在目标虚拟环境中安装：
-uv pip install dist/codesentinel-0.1.0-py3-none-any.whl
-# 或 python3 -m pip install dist/codesentinel-0.1.0-py3-none-any.whl
+uv pip install dist/codesentinel-0.2.0-py3-none-any.whl
+# 或 python3 -m pip install dist/codesentinel-0.2.0-py3-none-any.whl
 codesentinel --version
 ```
 
@@ -89,10 +89,11 @@ uv run codesentinel report --task <task_id> --output codesentinel-report.md
 | --- | --- | --- |
 | `codesentinel init [PATH] [--force]` | 写入 `codesentinel.yaml` 模板并注册项目 | 目标是符号链接时拒绝；已有模板且未加 `--force` 时保留原文件（`config_created: false`）；该模板不会自动成为控制面配置 |
 | `codesentinel scan [PATH] [--no-architecture]` | 只读检测语言、框架、清单、测试与架构 | 不修改项目、不注册项目；`--no-architecture` 跳过导入图与调用点索引 |
-| `codesentinel audit [PATH] [--project-id ID] [--fix] [--max-ai-files N]` | 同步执行完整十五阶段工作流 | `--fix` 等价于 `mode=audit_fix`，只有该模式且 `repair.enabled=true` 时才规划修复；PATH 和 `--project-id` 至少给一个；结束时状态不是 `completed` 则退出码 1 |
+| `codesentinel audit [PATH] [--project-id ID] [--fix] [--max-ai-files N]` | 同步执行审计（是否进入修复阶段取决于模式和策略） | `--fix` 等价于 `mode=audit_fix`，只有该模式且 `repair.enabled=true` 时才规划修复；PATH 和 `--project-id` 至少给一个；结束时状态不是 `completed` 则退出码 1 |
 | `codesentinel fix --task ID [--auto / --finding FID] [--max N]` | 修复已确认的发现 | 两者都不给为干跑；`--finding` 修单个；`--auto` 先完成/恢复任务，再批量修复 `confirmed` 且严重度不低于 `repair.min_severity`（即严重度编号不高于阈值）的发现；`--max` 范围 0–100 |
 | `codesentinel test --task ID` | 运行项目画像里检测到的测试命令 | 在隔离副本中执行；状态 `passed` 或 `no_tests` 退出 0，其余退出 1（`--json` 模式同样退出 1） |
-| `codesentinel report --task ID [-f markdown / json] [-o FILE]` | 生成或导出报告 | 不带 `-o` 打印报告；带 `-o` 写文件；`--json` 语义见下文 |
+| `codesentinel report --task ID [-f markdown / md / json / summary] [-o FILE]` | 生成或导出报告，或导出仅计数摘要 | `-f summary` 输出固定计数；`summary` 配 `-o` 只允许新建文件；`-f` 拼错直接拒绝；`--json` 语义见下文 |
+| `codesentinel compare --task ID --baseline ID [--kind all / added / changed / removed / unchanged] [--page N] [--page-size N] [--fail-on-new SEV] [--json]` | 比较同一项目两份已完结的已保存快照 | 两边都是任务 ID；只读已保存报告，不重扫；`--fail-on-new` 可退出 3；见下文「比较已保存的报告快照」 |
 | `codesentinel status TASK_ID` | 任务、阶段、发现计数 | 不列出发现明细（JSON 里 `findings` 恒为 `[]`） |
 | `codesentinel resume TASK_ID` | 从最后检查点恢复任务 | 对 `completed` 任务报错；结束时非 `completed` 退出 1 |
 | `codesentinel config [get KEY / set KEY VALUE]` | 查看或修改运行时配置 | 无子命令时打印完整公开配置 JSON（不论是否加 `--json`） |
@@ -100,20 +101,22 @@ uv run codesentinel report --task <task_id> --output codesentinel-report.md
 | `codesentinel serve [--host H] [--port P]` | 启动 REST API 与 Web 控制台 | 只允许回环地址，默认 `127.0.0.1:8765` |
 | `codesentinel version` | 打印版本 | 也可用 `codesentinel --version`；`version` 不接受 `--json` |
 
-退出码：成功为 `0`；领域错误或结果不满足成功条件为 `1`（消息写到 stderr，前缀 `error: `）；命令行用法错误由 Typer 以非 0（通常为 2）退出。CLI 没有入队选项，`audit` 总是在当前进程同步执行；需要队列时使用 REST 加独立 worker（见下文）。
+退出码：成功为 `0`；领域错误或结果不满足成功条件为 `1`（消息写到 stderr，前缀 `error: `）；存在达到或超过阈值的新增观察时只有 `compare --fail-on-new` 退出 `3`；命令行用法错误由 Typer 以非 0（通常为 2）退出。CLI 没有入队选项，`audit` 总是在当前进程同步执行；需要队列时使用 REST 加独立 worker（见下文）。
 
 `report` 的精确语义：
 
-- 不带 `-o`、不带 `--json`：`-f markdown`（默认）打印 Markdown，`-f json` 打印报告 `content` 的格式化 JSON。
-- 不带 `-o`、带 `--json`：无论 `-f` 是什么，都输出报告 `content` 的 JSON。
+- `-f` 只接受 `markdown`、`md`、`json`、`summary`；其他值按用法错误拒绝（`Choose markdown, md, json or summary`），不会降级，也不会改动任何已有输出文件。
+- 不带 `-o`、不带 `--json`：`-f markdown`/`md`（默认）打印 Markdown，`-f json` 打印报告 `content` 的格式化 JSON。
+- 不带 `-o`、带 `--json`：除 `summary` 外，无论 `-f` 是什么，都输出报告 `content` 的 JSON。
 - 带 `-o FILE`：按 `-f` 选择内容写入文件；带 `--json` 时输出 `{"report_id", "output", "format"}` 元数据，不带 `--json` 时打印 `report written to <FILE>`。
+- `-f summary` 输出固定的仅计数对象（见「比较已保存的报告快照」），只读取已存在的已完结报告快照，绝不按需重建缺失报告。带 `-o FILE` 时要求文件必须是新建的（独占创建）：已存在或不可写都会报 `error: Cannot create summary; specify a new writable file` 并退出 1。不带 `-o` 时向 stdout 打印计数 JSON；带 `-o` 且带 `--json` 时 stdout 仍是计数 JSON（不是元数据）；带 `-o` 且不带 `--json` 时打印 `Counts-only summary written.`。
 
 `test --json` 与人类可读模式的成功条件一致：只有 `passed` 和 `no_tests` 退出 0，`failed`、`error`、`timeout` 退出 1；JSON 仍会先打印到 stdout。
 
 ### JSON 输出
 
-- `--json` 只影响成功路径（`test` 的非通过状态也会先输出 JSON 再以 1 退出）。领域错误时 stderr 打印 `error: <message>`，退出码 1，**不是 JSON**；有 `details` 时再跟一行截断到 500 字符的 JSON。脚本请以退出码为准。
-- JSON 由 rich 的 `print_json` 输出：直接看终端可能带颜色与缩进，重定向或管道时是纯文本，`json.loads` 可解析。
+- `--json` 作用于正常响应。`test` 的非通过状态会先输出 JSON 再以 1 退出，`compare --fail-on-new` 触发阈值时也会先输出比较结果再以 3 退出。领域错误时 stderr 打印 `error: <message>`，退出码 1，**不是 JSON**；有 `details` 时再跟一行截断到 500 字符的 JSON。脚本请以退出码为准。
+- 多数命令的 JSON 由 rich 的 `print_json` 输出；`report` 的 JSON 输出、`compare --json` 与 `report -f summary` 通过 `print`/`typer.echo` 直接写纯文本（`compare --json` 会转义非 ASCII 字符）。直接看终端可能带颜色与缩进，重定向或管道时是纯文本，`json.loads` 可解析。
 
 | 命令 | JSON 形状 |
 | --- | --- |
@@ -122,15 +125,57 @@ uv run codesentinel report --task <task_id> --output codesentinel-report.md
 | `audit --json`、`status --json`、`resume --json` | `{"task": {...}, "findings": [...]}`；`audit` 在任务 `completed` 时带上最多 200 条发现，`status` 与 `resume` 的 `findings` 总是 `[]` |
 | `fix --task ID --json` | 干跑：`{"task", "outcomes": [], "note": "dry run: specify --auto or --finding to execute"}`；`--auto`：`{"task", "outcomes": [...]}`；`--finding`：`{"single": {"finding": {...}, "outcome": {...}}}` |
 | `test --task ID --json` | `{status, exit_code, passed, failed, errors, skipped, duration_ms, excerpt, command, notes}`；正常执行时还带 `worktree_notes`；`status` 取 `passed`、`failed`、`no_tests`、`error`、`timeout` |
-| `report --task ID --json`（无 `-o`） | 报告 `content` 对象的格式化 JSON（与 `-f` 无关） |
+| `report --task ID --json`（无 `-o`） | 报告 `content` 对象的格式化 JSON（`summary` 除外，与 `-f` 无关） |
 | `report --task ID -f json`（无 `--json`） | 报告 `content` 对象的格式化 JSON |
-| `report ... --output FILE --json` | `{"report_id", "output", "format"}` |
+| `report ... --output FILE --json` | `{"report_id", "output", "format"}`（`-f summary` 不使用此元数据） |
+| `report --task ID -f summary [--json]` | 仅计数摘要对象（固定键，见下文）；带 `-o` 且带 `--json` 时 stdout 仍是该对象 |
+| `compare --task ID --baseline ID --json` | `{"report_id", "baseline_id", "counts", "added_by_severity", "warnings", "items", "total", "page", "page_size", "pages"}` |
 | `config --json` | 与 `GET /api/v1/config` 相同的公开配置（密钥被掩码，含 `runtime_overrides`） |
 | `config get KEY --json` | `{"<key>": <value>}`；不加 `--json` 且值是标量时只打印值（例如 `3`），是对象或列表时打印 JSON |
 | `config set KEY VALUE --json` | `{"key", "value"}`；不加 `--json` 时打印 `key = value` |
 | `doctor --json` | `{status, version, platform, checks[], providers[], time}`；`checks[]` 每项 `{name, status, detail}`，`status` 取 `ok`、`warn`、`fail`，总状态取 `ok`、`degraded`、`error` |
 
 `task` 对象的字段：`id`、`project_id`、`status`（`pending`、`running`、`completed`、`failed`、`paused`；模型中还定义了 `cancelled`）、`mode`（`audit`、`audit_fix`）、`config`、`summary`、`error`、`created_at`、`started_at`、`finished_at`；任务有工作流记录时还有 `workflow`（`id`、`task_id`、`status`、`current_stage`、`degraded`、`error`、`stages[]`，每个阶段含 `key`、`stage`、`status`、`started_at`、`finished_at`、`duration_ms`、`attempts`、`error`、`summary`）。`audit`、`status`、`resume` 的输出额外带 `finding_counts`（`total`、`by_severity`、`by_status`）。API 的分页对象统一为 `{items, total, page, page_size, pages}`。
+
+### 比较已保存的报告快照
+
+`codesentinel compare`、`GET /api/v1/reports/{report_id}/compare` 与 Reports 页面比较两份本地已保存的 SQL 报告快照。它们只读既有报告：不重扫项目、不重建缺失报告、不读取实时发现，也不比较工作区文件。两边必须是同一项目、两个不同任务的已完结报告；工具版本可以不同（此时会附加警告）；跨项目配对和同一任务配对都会被拒绝。
+
+匹配按完整规则 ID、`category`、`path`、`line`、`column` 精确进行（`column: null` 与 `column: 0` 不同）。不做规则族、消息文本或相邻行匹配。行号或列号移动会表现为一条移除加一条新增；移除只表示目标快照在该位置观察不到，不代表已验证修复。`verified` 是证据匹配布尔值，不是修复验证状态。
+
+| 变化类型 | 含义 |
+| --- | --- |
+| `added` | 该位置只在目标快照中出现 |
+| `changed` | 该位置两边都有，但 severity、status 或 `verified` 不同 |
+| `removed` | 该位置只在基线快照中出现；不是修复证明 |
+| `unchanged` | 该位置两边都有，且 severity、status 与 `verified` 都相同 |
+
+条目排序依次为变化类型（`added`、`changed`、`removed`、`unchanged`）、严重度（P0 在前）、路径、行号、列号（`null` 在前）、规则 ID、类别。`title` 不参与比较。同一快照里若两条发现拥有相同的匹配键，比较会以歧义为由拒绝。
+
+`counts` 与 `added_by_severity` 始终描述整个比较。`kind`、`page`、`page_size`（1–100，默认 20；页码从 1 开始）只过滤和分页 `items`、`total`、`pages`，不会改变 `counts` 或 `added_by_severity`。`warnings` 是服务端生成的固定消息列表：精确位置与移动提示，以及报告降级、工具版本不同、实际运行分析器集合不同、存在跳过的分析器或分析器清单为空。
+
+```bash
+uv run codesentinel compare --baseline <baseline_task_id> --task <target_task_id>
+uv run codesentinel compare --baseline <baseline_task_id> --task <target_task_id> \
+  --kind added --page 1 --page-size 20 --fail-on-new P1 --json
+```
+
+- CLI `compare` 两边都是任务 ID；REST `compare` 与 Web 面板两边都是报告 ID。缺失的报告不会按需生成。
+- `--fail-on-new SEV` 在 `added_by_severity` 中存在 `SEV` 或更高严重度的新增观察时退出 3（`P1` 即 P0 与 P1）。它覆盖整个比较中的所有新增观察，包括未确认或模型提议的候选，不受 `--kind` 与分页影响。只有严重度升档属于 `changed` 而不是 `added`，不会触发退出 3。退出 3 只是门禁信号，不是合格认证；退出 0 也不能证明目标没有其它问题。严重度取值非法属于用法错误。
+- `--json` 输出纯 JSON（非 ASCII 字符会被转义）；人类可读输出打印计数、警告和分页表格。
+
+**仅计数摘要。** `report --task <task_id> -f summary` 与 `GET /api/v1/reports/{report_id}/export?format=summary` 针对单份已完结快照返回同一对象（没有基线、没有差异）：
+
+| 字段 | 内容 |
+| --- | --- |
+| `total_findings` | 快照中的发现总数 |
+| `by_severity` | 固定键 `P0`–`P4`，各自为计数 |
+| `by_status` | 固定键 `detected`、`confirmed`、`fix_planned`、`fixed`、`verified`、`failed`、`unresolved`、`suppressed`，各自为计数 |
+| `evidence_matched` | `verified` 证据匹配标记为真的发现数 |
+| `degraded_reports` | 快照降级标记，`0` 或 `1` |
+| `analyzers_run`、`analyzers_skipped` | 分析器清单中 `ran` 为真或为假的条目数 |
+
+该对象由计数按固定键和枚举名新建，不含代码、文件路径、发现 ID、标题、任务 ID 或报告 ID。它要求已存在且已完结的报告快照，绝不按需生成缺失报告。`evidence_matched` 是证据标记，不是修复验证；计数也不是质量合格证明。`-o`（只允许新文件）与 `--json` 的 stdout 规则见上文的 `report` 语义，下载文件名见下方 REST 表格。
 
 ### 配置文件与环境变量
 
@@ -310,6 +355,8 @@ uv run codesentinel serve
 
 访问 `http://127.0.0.1:8765/` 打开 Web 控制台，`http://127.0.0.1:8765/docs` 是 OpenAPI 文档（`/api/v1/openapi.json`）。页面路由：`/`（Dashboard）、`/projects`、`/audits`（`/audits/:taskId`）、`/findings`、`/repairs`、`/reports`、`/agents`、`/settings`；`/settings` 展示提供商并可通过 `PUT /api/v1/config` 修改 `audit`/`repair`/`sandbox`/`workflow` 运行时配置，六项受保护的执行策略只读。Run doctor 默认不探测模型；若选中 Contact model providers，仅本次诊断对各启用且可用的内置提供商各请求一次健康信息，可能发送已配置的认证信息。模型提供商本身在配置文件中定义，Web 页面只展示。
 
+在 `/reports` 页面，History 由服务端分页（每页 20 条）。先选中目标报告（在 History 中点击、用 `?id=` 链接或 `?task=` 深链接），再在同一项目的另一份已完结报告上点 `Pin baseline`；只有合格报告才显示该按钮。选择类别（`All`、`Added`、`Changed`、`Removed`、`Unchanged`）后点 `Compare` 才加载结果；此后切换类别或翻页会直接向服务端刷新。已选报告与已固定的基线在 History 翻页时保持；基线若不再合格会给出提示并禁用比较，直到改选其它基线或清除基线。计数始终是总体；条目每页 20 条。移除条目会标注为「该位置不再观察到」，而不是已修复。已完结报告才显示 `Download counts only`，下载文件名为 `codesentinel-summary.json`（`format=summary`）；完整报告与比较详情都属于私密数据。
+
 本地前端开发（热更新）：`cd frontend && npm run dev`，Vite 监听 5173，把 `/api`（含 WebSocket）代理到 `VITE_API_TARGET`，默认 `http://127.0.0.1:8765`。
 
 服务的访问限制（单操作者本地权限模型，不是多用户认证）：
@@ -348,10 +395,11 @@ REST 端点（基路径 `/api/v1`）：
 | `POST /findings/{finding_id}/repair` | 按需修复单个已确认发现，返回 `{"finding", "outcome"}`；要求任务已完成、发现为静态确认（非 `model_proposed`）且路径可修 |
 | `GET /repairs?task_id=&finding_id=&page=&page_size=` | 修复尝试分页 |
 | `GET /repairs/{repair_id}` | 修复尝试详情，含补丁、测试、评审、关联发现 |
-| `GET /reports?page=&page_size=` | 报告列表（不含完整正文） |
+| `GET /reports?page=&page_size=` | 报告列表，不含 `content`；条目含 `project_id`、`task_status`、`project_name` 与 `summary` |
 | `GET /reports/by-task/{task_id}` | 按任务取报告（缺失时按需构建） |
 | `GET /reports/{report_id}` | 报告详情（含 Markdown 与内容） |
-| `GET /reports/{report_id}/export?format=`（`markdown` 或 `json`） | 以附件下载，`Content-Disposition` 文件名 `<task_id>.md` / `.json`；不支持的格式报 404 |
+| `GET /reports/{report_id}/compare?baseline=&kind=&page=&page_size=` | 比较同一项目的两份已保存快照；`report_id` 与 `baseline` 都是报告 ID（1–64 字符）；`kind` 默认 `all`；`page` ≥ 1，`page_size` 1–100（默认 20）；返回 counts、`added_by_severity`、警告与分页条目；报告缺失报 404，同一任务/不同项目/未完结/快照不一致报 409，参数非法报 422 |
+| `GET /reports/{report_id}/export?format=`（`markdown`/`md`、`json`、`summary`） | 以附件下载；`Content-Disposition` 文件名 `<task_id>.md`、`<task_id>.json`，`summary` 固定为 `codesentinel-summary.json`（仅计数，要求已完结快照）；不支持的格式报 404 |
 | `GET /events?task_id=&after_id=&type_prefix=&limit=` | 持久事件查询 |
 | `WS /api/v1/ws/tasks/{task_id}?after_id=` | 实时任务事件流 |
 
@@ -425,7 +473,7 @@ CODESENTINEL_TRUSTED_FIXTURES=1 uv run codesentinel test --task <task_id>
   exports/                 预留给导出物
 ```
 
-- 报告在 `final_reporting` 阶段写入 `reports/<task_id>.json|.md`，也可用 `codesentinel report --task ID -o FILE` 或 API `GET /api/v1/reports/{report_id}/export` 导出；任务状态为 `completed`/`failed`/`paused` 且还没生成报告时，`report` 与 `GET /audits/{id}/report` 会按需构建。
+- 报告在 `final_reporting` 阶段写入 `reports/<task_id>.json|.md`，也可用 `codesentinel report --task ID -o FILE` 或 API `GET /api/v1/reports/{report_id}/export` 导出；任务状态为 `completed`/`failed`/`paused` 且还没生成报告时，`report` 与 `GET /audits/{id}/report` 会按需构建。`-f summary`、比较以及 `summary` 导出绝不按需构建报告。这些操作不更新已保存的报告，但应用启动时仍会按需初始化目录和迁移数据库。`report -f summary -o FILE` 要求指定新文件。
 - 沙箱审计记录字段：`ts`、`task_id`、`command`、`cwd`、`exit_code`、`timed_out`、`killed_reason`、`duration_ms`、`network_isolation`、`changed_files`（`added`/`modified`/`deleted`）。
 - 日志只写 stderr（不落文件）：`--verbose` 为 DEBUG，`log_level` 控制级别，`log_json: true` 或 `CODESENTINEL_LOG_JSON=true` 输出 JSON 行；所有日志、事件与报告都经过脱敏格式化器，但脱敏只是兜底。
 - 被审计的原项目不会被修改：补丁只应用到 `workspaces/` 里的 worktree 或影子副本，评审拒绝或测试失败即回滚并清理。
@@ -441,6 +489,17 @@ CODESENTINEL_TRUSTED_FIXTURES=1 uv run codesentinel test --task <task_id>
 | `error: provide PATH or --project-id` | `audit` 既没给路径也没给 `--project-id` |
 | `error: audit task not found: <id>` | 任务 id 不存在或数据目录换错了（worker/CLI 用了不同的 `data_dir`） |
 | `error: task <id> has not produced a report yet (status: <status>)` | 任务仍在 `pending`/`running`，报告只在 `completed`/`failed`/`paused` 时按需生成 |
+| `error: Saved report not found; wait for the audit to complete` / 404 | 比较或 `-f summary`/`format=summary` 需要已存在且已完结任务的报告快照，绝不按需生成；检查 ID 与 `data_dir` |
+| `error: Choose two different audit tasks` / `error: Select reports from two different audit tasks` / 409 | 基线与目标是同一任务或同一报告，或同一任务的两份报告 |
+| `error: Both reports must belong to the same project` / 409 | 跨项目比较被拒绝 |
+| `error: Only completed report snapshots can be used` / 409 | 两边的任务或报告有一方未完结；等任务结束 |
+| `error: Incomplete or inconsistent report snapshot; run a new audit` / `error: Report identity does not match its stored task` / 409 | 已存报告内容不完整、不一致，或与存储 ID 不匹配；不会做部分比较 |
+| `error: Ambiguous locations in report; cannot compare reliably` / 409 | 同一快照里有两条发现的规则、类别、路径、行号与列号完全相同 |
+| `error: Multiple saved reports for one task; select exact report IDs` / 409 | CLI `compare` 按任务 ID 查找，而该任务有多份已保存报告；改用 REST 端点并传报告 ID |
+| `error: Use all, added, changed, removed or unchanged` / `error: Page starts at 1; page size must be 1 to 100` / `error: Expected a saved report or task identifier` / 422 | `kind`、`page`、`page_size` 非法，或标识为空/超过 64 字符（API 返回 422 `validation_error`；CLI 的服务层校验错误退出 1，范围与必填参数错误为 Typer 用法错误） |
+| `error: Choose markdown, md, json or summary` | `report -f` 值非法；按用法错误拒绝，不降级，也不改动已有文件 |
+| `error: Cannot create summary; specify a new writable file` | `report -f summary -o FILE` 拒绝覆盖：目标已存在或不可写 |
+| `compare` 退出 3 | `--fail-on-new` 在整个比较中发现达到或超过阈值的新增观察；这是预期的门禁结果，退出 0 不是合格认证 |
 | `error: task <id> is already completed`（CLI `resume`）/ 409 `Cannot resume a terminal task`（API） | 不要恢复已完成（或 API 中已取消）的任务 |
 | `error: Another process holds the task lease` / 409 `conflict` | 同一任务正被另一个进程或 worker 持有；等它结束，不要同时用 CLI 和 worker 跑同一任务 |
 | `error: requires a completed audit and statically confirmed source finding` | 按需修复要求任务已完成、发现经静态确认且非模型提议、路径可修 |

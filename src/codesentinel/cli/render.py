@@ -90,6 +90,39 @@ def stages_table(stages: list[dict[str, Any]]) -> None:
     console.print(table)
 
 
+def comparison(data: dict[str, Any]) -> None:
+    """Never interpret report-controlled strings as terminal markup or escapes."""
+    from rich.text import Text
+
+    def plain(value: str) -> Text:
+        return Text("".join(ch if ch.isprintable() else "?" for ch in value))
+
+    def state(hit: dict[str, Any] | None) -> str:
+        if hit is None:
+            return "—"
+        match = "matched" if hit["verified"] else "unmatched"
+        return f"{hit['severity']} {hit['status']} {match}"
+
+    console.print(" · ".join(f"{k}: {v}" for k, v in data["counts"].items()))
+    for warning in data["warnings"]:
+        console.print(plain(warning), style="yellow")
+    page = data["page"]
+    table = Table(title=f"Page {page} · {data['total']} matching · {data['pages']} pages")
+    for column in ("Change", "Rule", "Location", "Before", "After"):
+        table.add_column(column, overflow="fold")
+    for item in data["items"]:
+        hit = item["after"] or item["before"]
+        suffix = "" if hit["column"] is None else f":{hit['column']}"
+        table.add_row(
+            item["kind"],
+            plain(hit["rule_id"]),
+            plain(f"{hit['path']}:{hit['line']}{suffix}"),
+            state(item["before"]),
+            state(item["after"]),
+        )
+    console.print(table)
+
+
 def checks_table(checks: list[dict[str, Any]]) -> None:
     table = Table(title="Doctor")
     table.add_column("Check", no_wrap=True)

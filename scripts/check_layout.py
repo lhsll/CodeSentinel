@@ -130,7 +130,12 @@ def manifests() -> None:
     front = ROOT / "frontend"
     for name in ("package.json", "package-lock.json"):
         assert json.loads((front / name).read_text())["version"] == version
-    assert version in (SRC / "codesentinel/__init__.py").read_text()
+    lock = json.loads((front / "package-lock.json").read_text())
+    assert lock["packages"][""]["version"] == version
+    packages = tomllib.loads((ROOT / "uv.lock").read_text())["package"]
+    assert [pkg["version"] for pkg in packages if pkg["name"] == "codesentinel"] == [version]
+    assert f'__version__ = "{version}"' in (SRC / "codesentinel/__init__.py").read_text()
+    assert f"codesentinel:{version}" in (ROOT / "compose.yaml").read_text()
     configs = list((ROOT / ".github").rglob("*.yml"))
     for path in configs:
         data = yaml.safe_load(path.read_text())

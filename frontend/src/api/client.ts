@@ -1,5 +1,5 @@
 import type {
-  AgentExecution, AppConfig, AuditTask, DoctorReport, Finding, Health, Page, Project, RepairAttempt, Report, TaskEvent,
+  AgentExecution, AppConfig, AuditTask, ComparisonKind, DoctorReport, Finding, Health, Page, Project, ReportComparison, RepairAttempt, Report, TaskEvent,
 } from './types'
 
 export class ApiError extends Error {
@@ -94,10 +94,24 @@ export const api = {
   getRepair: (id: string) => request<RepairAttempt>(`/api/v1/repairs/${id}`),
 
   listReports: (page = 1) => request<Page<Report>>(`/api/v1/reports${qs({ page, page_size: 20 })}`),
-  getReport: (id: string) => request<Report>(`/api/v1/reports/${id}`),
-  getReportByTask: (taskId: string) => request<Report>(`/api/v1/reports/by-task/${taskId}`),
-  exportUrl: (reportId: string, format: 'markdown' | 'json' = 'markdown') =>
-    `/api/v1/reports/${reportId}/export${qs({ format })}`,
+  getReport: (id: string) => request<Report>(`/api/v1/reports/${encodeURIComponent(id)}`),
+  getReportByTask: (taskId: string) => request<Report>(`/api/v1/reports/by-task/${encodeURIComponent(taskId)}`),
+  compareReport: (
+    reportId: string,
+    params: { baseline: string; page?: number; page_size?: number; kind?: ComparisonKind | 'all' },
+    signal?: AbortSignal,
+  ) =>
+    request<ReportComparison>(
+      `/api/v1/reports/${encodeURIComponent(reportId)}/compare${qs({
+        baseline: params.baseline,
+        page: params.page ?? 1,
+        page_size: params.page_size ?? 20,
+        kind: params.kind ?? 'all',
+      })}`,
+      { signal },
+    ),
+  exportUrl: (reportId: string, format: 'markdown' | 'json' | 'summary' = 'markdown') =>
+    `/api/v1/reports/${encodeURIComponent(reportId)}/export${qs({ format })}`,
 
   listEvents: (params: Record<string, string | number> = {}) => request<{ items: TaskEvent[] }>(`/api/v1/events${qs(params)}`),
 }

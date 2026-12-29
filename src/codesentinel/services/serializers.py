@@ -267,6 +267,8 @@ def report_to_dict(row: AuditReport, *, include_markdown: bool = False) -> dict[
         "id": row.id,
         "task_id": row.task_id,
         "format": row.format,
+        "project_id": (content.get("project") or {}).get("id"),
+        "task_status": (content.get("task") or {}).get("status"),
         "path": row.path,
         "created_at": _iso(row.created_at),
         "summary": content.get("summary", {}),

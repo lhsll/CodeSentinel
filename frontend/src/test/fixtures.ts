@@ -2,7 +2,7 @@ import type { AuditTask, Finding, Project, RepairAttempt, Report, AgentExecution
 
 export const healthFixture = {
   status: 'ok',
-  version: '0.1.0-fixture',
+  version: '0.2.0-fixture',
   database: 'ok',
   providers_available: ['fixture-provider'],
   time: '2026-01-01T00:00:00Z',
@@ -271,7 +271,7 @@ export const configFixture: AppConfig = {
 
 export const doctorFixture: DoctorReport = {
   status: 'ok',
-  version: '0.1.0-fixture',
+  version: '0.2.0-fixture',
   platform: 'linux-fixture',
   checks: [
     { name: 'database', status: 'ok', detail: 'fixture database reachable' },

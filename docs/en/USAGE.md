@@ -1,6 +1,6 @@
 # Usage
 
-Applies to CodeSentinel `0.1.0`. This document covers installation, configuration, the CLI, the standalone worker, the REST/Web console, model providers, PostgreSQL, test-execution limits, and troubleshooting. See the [release checklist](../RELEASE_CHECKLIST.md) for verification steps and outstanding requirements. Container deployment is covered in [Deployment](../DEPLOYMENT.md).
+Applies to CodeSentinel `0.2.0`. This document covers installation, configuration, the CLI, the standalone worker, the REST/Web console, model providers, PostgreSQL, test-execution limits, and troubleshooting. See the [release checklist](../RELEASE_CHECKLIST.md) for verification steps and outstanding requirements. Container deployment is covered in [Deployment](../DEPLOYMENT.md).
 
 ## Purpose and when to use it
 
@@ -35,7 +35,7 @@ uv run codesentinel --version
 - `uv sync --locked` resolves dependencies from `uv.lock`; the core CLI/API works without extras. `dev` installs pytest, pytest-asyncio, pytest-cov, ruff, mypy, and types-PyYAML; `treesitter` installs `tree-sitter` plus python/javascript/typescript/go/java/rust grammars; `postgres` installs `psycopg[binary]`.
 - When running the Web console from a source checkout, build the frontend first (`npm run build` runs `tsc -b && vite build`, output in `frontend/dist`). CLI and HTTP API do not need frontend files.
 - In a source checkout `serve` finds `frontend/dist` automatically; `CODESENTINEL_FRONTEND_DIR` is normally unnecessary and overrides that lookup when set.
-- `python -m codesentinel` and `python -m codesentinel.worker` are equivalent entry points; `uv run codesentinel --version` prints `codesentinel 0.1.0`.
+- `python -m codesentinel` and `python -m codesentinel.worker` are equivalent entry points; `uv run codesentinel --version` prints `codesentinel 0.2.0`.
 
 ### Build and install a wheel (frontend embedded)
 
@@ -46,8 +46,8 @@ cd /path/to/CodeSentinel
 cd frontend && npm ci && npm run build && cd ..
 python3 scripts/build_wheel.py --output dist
 # install into the target virtual environment:
-uv pip install dist/codesentinel-0.1.0-py3-none-any.whl
-# or: python3 -m pip install dist/codesentinel-0.1.0-py3-none-any.whl
+uv pip install dist/codesentinel-0.2.0-py3-none-any.whl
+# or: python3 -m pip install dist/codesentinel-0.2.0-py3-none-any.whl
 codesentinel --version
 ```
 
@@ -89,10 +89,11 @@ Global options live on the root command: `--json`, `--config/-c PATH`, `--data-d
 | --- | --- | --- |
 | `codesentinel init [PATH] [--force]` | Write a `codesentinel.yaml` template and register the project | Refuses to write when the target is a symlink; keeps an existing template without `--force` (`config_created: false`); the template is not loaded automatically as control-plane config |
 | `codesentinel scan [PATH] [--no-architecture]` | Read-only detection of languages, frameworks, manifests, tests, architecture | Never modifies or registers the project; `--no-architecture` skips the import graph and call-site index |
-| `codesentinel audit [PATH] [--project-id ID] [--fix] [--max-ai-files N]` | Run the full 15-stage workflow synchronously | `--fix` means `mode=audit_fix`; repair stages are planned only in that mode when `repair.enabled=true`; one of PATH or `--project-id` is required; exits 1 if the final status is not `completed` |
+| `codesentinel audit [PATH] [--project-id ID] [--fix] [--max-ai-files N]` | Run an audit synchronously (repair stages depend on mode and policy) | `--fix` means `mode=audit_fix`; repair stages are planned only in that mode when `repair.enabled=true`; one of PATH or `--project-id` is required; exits 1 if the final status is not `completed` |
 | `codesentinel fix --task ID [--auto / --finding FID] [--max N]` | Repair confirmed findings | Neither flag means a dry run; `--finding` repairs one finding; `--auto` runs/resumes an unfinished task first, then repairs `confirmed` findings whose severity is at least `repair.min_severity` (severity rank not higher than the threshold); `--max` accepts 0–100 |
 | `codesentinel test --task ID` | Run the detected test command | Runs in an isolated copy; exits 0 for `passed` or `no_tests`, 1 otherwise (the same exit code applies with `--json`) |
-| `codesentinel report --task ID [-f markdown / json] [-o FILE]` | Build or export the report | Without `-o` prints the report; with `-o` writes a file; see the `--json` rules below |
+| `codesentinel report --task ID [-f markdown / md / json / summary] [-o FILE]` | Build or export the report, or counts-only summary | `-f summary` prints fixed counts; `-o` with `summary` only creates a new file; an invalid `-f` is rejected; see the `--json` rules below |
+| `codesentinel compare --task ID --baseline ID [--kind all / added / changed / removed / unchanged] [--page N] [--page-size N] [--fail-on-new SEV] [--json]` | Compare two completed saved snapshots of the same project | Task IDs on both sides; read-only over saved reports, no rescan; `--fail-on-new` exits 3; see "Compare saved report snapshots" below |
 | `codesentinel status TASK_ID` | Task, stages, finding counts | Does not list individual findings (`findings` is always `[]` in JSON) |
 | `codesentinel resume TASK_ID` | Resume from the last checkpoint | Fails with `task <id> is already completed` for finished tasks; exits 1 unless the result is `completed` |
 | `codesentinel config [get KEY / set KEY VALUE]` | Show or change runtime configuration | With no subcommand prints the full public config JSON regardless of `--json` |
@@ -100,20 +101,22 @@ Global options live on the root command: `--json`, `--config/-c PATH`, `--data-d
 | `codesentinel serve [--host H] [--port P]` | Start the REST API and Web console | Loopback only, default `127.0.0.1:8765` |
 | `codesentinel version` | Print the version | `codesentinel --version` works too; `version` does not accept `--json` |
 
-Exit codes: `0` success; `1` domain error or a result that does not meet the success condition (the message goes to stderr with the prefix `error: `); command-line usage errors exit non-zero (usually 2) via Typer. The CLI has no enqueue flag: `audit` always runs synchronously in the current process. Use the REST API plus the standalone worker when you want a queue.
+Exit codes: `0` success; `1` domain error or a result that does not meet the success condition (the message goes to stderr with the prefix `error: `); `3` only from `compare --fail-on-new` when a new observation at or above the threshold exists; command-line usage errors exit non-zero (usually 2) via Typer. The CLI has no enqueue flag: `audit` always runs synchronously in the current process. Use the REST API plus the standalone worker when you want a queue.
 
 Exact `report` semantics:
 
-- Without `-o` and without `--json`: `-f markdown` (default) prints Markdown; `-f json` prints the report `content` as formatted JSON.
-- Without `-o`, with `--json`: prints the report `content` as JSON regardless of `-f`.
+- `-f` accepts only `markdown`, `md`, `json`, or `summary`; anything else is rejected as a usage error (`Choose markdown, md, json or summary`) with no fallback, and no output file is touched.
+- Without `-o` and without `--json`: `-f markdown`/`md` (default) prints Markdown; `-f json` prints the report `content` as formatted JSON.
+- Without `-o`, with `--json`: prints the report `content` as JSON regardless of `-f` (except `summary`, below).
 - With `-o FILE`: writes the content selected by `-f`; with `--json` prints metadata `{"report_id", "output", "format"}`, otherwise prints `report written to <FILE>`.
+- `-f summary` prints the fixed counts-only object (see "Compare saved report snapshots") and reads an existing completed report snapshot only; it never builds a missing report. With `-o FILE` the file must be new (exclusive creation): an existing or unwritable target fails with `error: Cannot create summary; specify a new writable file` and exit 1. Without `-o` it prints counts JSON; with `-o` and `--json` stdout still carries the counts JSON (not metadata), and with `-o` without `--json` it prints `Counts-only summary written.`.
 
 `test --json` uses the same success condition as human output: only `passed` and `no_tests` exit 0; `failed`, `error`, and `timeout` exit 1 after printing JSON to stdout.
 
 ### JSON output
 
-- `--json` affects the success path (`test` still prints JSON before exiting 1 for non-passing results). On domain errors stderr prints `error: <message>` and the exit code is 1 — **not JSON**; when `details` exist, a second line carries JSON truncated to 500 characters. Scripts should key off the exit code.
-- JSON is printed by rich's `print_json`: on a terminal it may carry colours and indentation; redirected or piped output is plain text that `json.loads` accepts.
+- `--json` affects successful responses. `test` still emits JSON before exiting 1 for non-passing results, and `compare --fail-on-new` emits the comparison before exiting 3. On domain errors stderr prints `error: <message>` and the exit code is 1 — **not JSON**; when `details` exist, a second line carries JSON truncated to 500 characters. Scripts should key off the exit code.
+- JSON is printed by rich's `print_json` for most commands; the JSON printed by `report`, `compare --json`, and `report -f summary` is written as plain text via `print`/`typer.echo` (`compare --json` escapes non-ASCII). Terminal output may carry colours and indentation; redirected or piped output is plain text that `json.loads` accepts.
 
 | Command | JSON shape |
 | --- | --- |
@@ -122,15 +125,57 @@ Exact `report` semantics:
 | `audit --json`, `status --json`, `resume --json` | `{"task": {...}, "findings": [...]}`; `audit` includes up to 200 findings when the task is `completed`; `status` and `resume` always return an empty `findings` list |
 | `fix --task ID --json` | Dry run: `{"task", "outcomes": [], "note": "dry run: specify --auto or --finding to execute"}`; `--auto`: `{"task", "outcomes": [...]}`; `--finding`: `{"single": {"finding": {...}, "outcome": {...}}}` |
 | `test --task ID --json` | `{status, exit_code, passed, failed, errors, skipped, duration_ms, excerpt, command, notes}`; a normal run also includes `worktree_notes`; `status` is one of `passed`, `failed`, `no_tests`, `error`, `timeout` |
-| `report --task ID --json` (no `-o`) | Report `content` as formatted JSON (regardless of `-f`) |
+| `report --task ID --json` (no `-o`) | Report `content` as formatted JSON (regardless of `-f`, except `summary`) |
 | `report --task ID -f json` (no `--json`) | Report `content` as formatted JSON |
-| `report ... --output FILE --json` | `{"report_id", "output", "format"}` |
+| `report ... --output FILE --json` | `{"report_id", "output", "format"}` (not used with `-f summary`) |
+| `report --task ID -f summary [--json]` | Counts-only summary object (fixed keys; see below); with `-o` and `--json`, stdout is still this object |
+| `compare --task ID --baseline ID --json` | `{"report_id", "baseline_id", "counts", "added_by_severity", "warnings", "items", "total", "page", "page_size", "pages"}` |
 | `config --json` | Same public config as `GET /api/v1/config` (secrets masked, includes `runtime_overrides`) |
 | `config get KEY --json` | `{"<key>": <value>}`; without `--json` a scalar value is printed bare (e.g. `3`) and an object or list is printed as JSON |
 | `config set KEY VALUE --json` | `{"key", "value"}`; without `--json` prints `key = value` |
 | `doctor --json` | `{status, version, platform, checks[], providers[], time}`; each `checks[]` entry is `{name, status, detail}` with `status` in `ok`/`warn`/`fail`, overall status in `ok`/`degraded`/`error` |
 
 Fields of the `task` object: `id`, `project_id`, `status` (`pending`, `running`, `completed`, `failed`, `paused`; the model also defines `cancelled`), `mode` (`audit`, `audit_fix`), `config`, `summary`, `error`, `created_at`, `started_at`, `finished_at`. When a workflow execution exists it also carries `workflow` (`id`, `task_id`, `status`, `current_stage`, `degraded`, `error`, `stages[]` where each stage has `key`, `stage`, `status`, `started_at`, `finished_at`, `duration_ms`, `attempts`, `error`, `summary`). The output of `audit`, `status`, and `resume` additionally includes `finding_counts` (`total`, `by_severity`, `by_status`). API pagination objects always have the shape `{items, total, page, page_size, pages}`.
+
+### Compare saved report snapshots
+
+`codesentinel compare`, `GET /api/v1/reports/{report_id}/compare`, and the Reports page compare two local saved SQL report snapshots. They are read-only over already stored reports: they do not rescan the project, rebuild a missing report, read live findings, or compare workspace files. Both sides must be completed reports of the same project from two different tasks. Tool versions may differ, in which case a warning is added; cross-project pairs and same-task pairs are rejected.
+
+Matching is exact on the full rule ID, category, path, line, and column (`column: null` is different from `column: 0`). There is no rule-family, message, or nearby-line matching. A moved line or column appears as one removal plus one addition. A removal means the observation is absent from the target snapshot at that location, not that a fix was verified. `verified` is the evidence-match boolean, not the repair-verification status.
+
+| Change kind | Meaning |
+| --- | --- |
+| `added` | The location exists only in the target snapshot |
+| `changed` | The location exists in both, and severity, status, or `verified` differs |
+| `removed` | The location exists only in the baseline snapshot; not proof of a fix |
+| `unchanged` | The location exists in both with the same severity, status, and `verified` |
+
+Items are ordered by change kind (`added`, `changed`, `removed`, `unchanged`), then severity rank (P0 first), path, line, column (`null` first), rule ID, and category. `title` is not compared. If one snapshot has two findings with the same matching key, the comparison is rejected as ambiguous.
+
+`counts` and `added_by_severity` always describe the whole comparison. `kind`, `page`, and `page_size` (1–100, default 20; page starts at 1) only filter and paginate `items`, `total`, and `pages`; they never change `counts` or `added_by_severity`. `warnings` is a server-generated list of fixed messages: exact locations and movement, degraded reports, differing tool versions, differing analyzer sets, and skipped analyzers or an empty analyzer inventory.
+
+```bash
+uv run codesentinel compare --baseline <baseline_task_id> --task <target_task_id>
+uv run codesentinel compare --baseline <baseline_task_id> --task <target_task_id> \
+  --kind added --page 1 --page-size 20 --fail-on-new P1 --json
+```
+
+- CLI `compare` takes task IDs on both sides; REST `compare` and the Web panel take report IDs. Missing reports are not generated on demand.
+- `--fail-on-new SEV` exits 3 when `added_by_severity` contains any added observation at `SEV` or higher (for `P1`, that is P0 and P1). It covers all added observations in the whole comparison, including unconfirmed or model-proposed candidates, regardless of `--kind` or page. Severity-only changes are `changed`, not `added`, and do not trigger it. Exit 3 is a gate signal only: it is not a certification, and exit 0 does not prove the target has no issues. An invalid severity value is a usage error.
+- `--json` prints plain JSON with non-ASCII escaped; human output prints counts, warnings, and a page table.
+
+**Counts-only summary.** `report --task <task_id> -f summary` and `GET /api/v1/reports/{report_id}/export?format=summary` produce the same object for one completed snapshot (no baseline, no diff):
+
+| Field | Content |
+| --- | --- |
+| `total_findings` | Number of findings in the snapshot |
+| `by_severity` | Fixed keys `P0`–`P4`, each a count |
+| `by_status` | Fixed keys `detected`, `confirmed`, `fix_planned`, `fixed`, `verified`, `failed`, `unresolved`, `suppressed`, each a count |
+| `evidence_matched` | Findings whose `verified` evidence-match flag is true |
+| `degraded_reports` | `0` or `1` from the snapshot's degraded flag |
+| `analyzers_run`, `analyzers_skipped` | Counts of analyzer inventory entries whose `ran` is true or false |
+
+The object is built from counts with fixed keys and enum names; it contains no code, file paths, finding IDs, titles, task IDs, or report IDs. It requires an existing completed report snapshot and never builds a missing report. `evidence_matched` is the evidence flag, not repair verification; counts are not a quality certificate. See the `report` semantics above for `-o` (new file only) and `--json` stdout rules, and the REST table below for download filenames.
 
 ### Config file and environment variables
 
@@ -310,6 +355,8 @@ Frontend directory resolution (`api/app.py::_default_frontend_dir`): `CODESENTIN
 
 Open `http://127.0.0.1:8765/` for the Web console; `http://127.0.0.1:8765/docs` serves OpenAPI docs (`/api/v1/openapi.json`). Page routes: `/` (Dashboard), `/projects`, `/audits` (`/audits/:taskId`), `/findings`, `/repairs`, `/reports`, `/agents`, `/settings`. `/settings` shows providers and edits `audit`/`repair`/`sandbox`/`workflow` runtime configuration through `PUT /api/v1/config`, with six execution-policy fields kept read-only. Run doctor skips model probes by default. Selecting Contact model providers opts in to one health request for each enabled, usable built-in provider for this run only; this can send configured authentication. Model providers themselves are defined in the config file; the Web page only displays them.
 
+On `/reports`, History is paginated server-side (20 per page). Select a target report first (from History, a `?id=` link, or a `?task=` deep link), then press `Pin baseline` on another completed report of the same project; the button appears only for eligible reports. Choose a category (`All`, `Added`, `Changed`, `Removed`, `Unchanged`) and press `Compare` to load results; after that, changing the category or page refreshes them from the server. The selected report and a pinned baseline survive History page changes; an ineligible baseline is flagged and disables comparison until another is pinned or the baseline is cleared. Counts are always totals; items are paginated 20 per page. Removed items are labeled as no longer observed, not fixed. `Download counts only` appears for completed reports and downloads `codesentinel-summary.json` (`format=summary`); full reports and comparisons are private.
+
 Local frontend development (hot reload): `cd frontend && npm run dev`; Vite listens on 5173 and proxies `/api` (including WebSocket) to `VITE_API_TARGET`, default `http://127.0.0.1:8765`.
 
 Access restrictions of the server (a single-operator local authority, not multi-user authentication):
@@ -348,10 +395,11 @@ REST endpoints (base path `/api/v1`):
 | `POST /findings/{finding_id}/repair` | On-demand repair of one confirmed finding; returns `{"finding", "outcome"}`; requires a completed audit, a statically confirmed finding (not `model_proposed`), and an eligible path |
 | `GET /repairs?task_id=&finding_id=&page=&page_size=` | Paginated repair attempts |
 | `GET /repairs/{repair_id}` | Repair attempt detail with patches, tests, review, and the finding |
-| `GET /reports?page=&page_size=` | Reports list (without full bodies) |
+| `GET /reports?page=&page_size=` | Reports list without `content`; items include `project_id`, `task_status`, `project_name`, and `summary` |
 | `GET /reports/by-task/{task_id}` | Report for a task (built on demand when missing) |
 | `GET /reports/{report_id}` | Report detail (Markdown and content) |
-| `GET /reports/{report_id}/export?format=` (`markdown` or `json`) | Attachment download; `Content-Disposition` filename `<task_id>.md` / `.json`; unsupported formats return 404 |
+| `GET /reports/{report_id}/compare?baseline=&kind=&page=&page_size=` | Compare two saved snapshots of one project; both `report_id` and `baseline` are report IDs (1–64 chars); `kind` defaults to `all`; `page` ≥ 1, `page_size` 1–100 (default 20); returns counts, `added_by_severity`, warnings, and paginated items; 404 for a missing report, 409 for same task/different project/non-completed/inconsistent snapshots, 422 for invalid parameters |
+| `GET /reports/{report_id}/export?format=` (`markdown`/`md`, `json`, `summary`) | Attachment download; `Content-Disposition` filename `<task_id>.md`, `<task_id>.json`, or fixed `codesentinel-summary.json` for `summary` (counts only, completed snapshot required); unsupported formats return 404 |
 | `GET /events?task_id=&after_id=&type_prefix=&limit=` | Query persisted events |
 | `WS /api/v1/ws/tasks/{task_id}?after_id=` | Live task event stream |
 
@@ -425,7 +473,7 @@ Data directory (default `~/.local/share/codesentinel`, changeable with `--data-d
   exports/                 Reserved for exported artifacts
 ```
 
-- Reports are written to `reports/<task_id>.json|.md` in `final_reporting`, and can also be exported with `codesentinel report --task ID -o FILE` or API `GET /api/v1/reports/{report_id}/export`. When a task is `completed`/`failed`/`paused` and has no report yet, `report` and `GET /audits/{id}/report` build one on demand.
+- Reports are written to `reports/<task_id>.json|.md` in `final_reporting`, and can also be exported with `codesentinel report --task ID -o FILE` or API `GET /api/v1/reports/{report_id}/export`. When a task is `completed`/`failed`/`paused` and has no report yet, `report` and `GET /audits/{id}/report` build one on demand; `-f summary`, comparison, and the `summary` export never build reports. They do not update saved reports. The application may still initialize its directories and migrate the database during startup. `report -f summary -o FILE` requires a new output file.
 - Sandbox audit record fields: `ts`, `task_id`, `command`, `cwd`, `exit_code`, `timed_out`, `killed_reason`, `duration_ms`, `network_isolation`, `changed_files` (`added`/`modified`/`deleted`).
 - Logs go to stderr only (no log files): `--verbose` sets DEBUG, `log_level` controls the level, and `log_json: true` or `CODESENTINEL_LOG_JSON=true` emits JSON lines. All logs, events, and reports pass through the redacting formatter, but redaction is a safety net only.
 - The original audited project is not modified: patches are applied only in worktrees or shadow copies under `workspaces/`, and review rejection or test failure rolls back and cleans up.
@@ -441,6 +489,17 @@ Data directory (default `~/.local/share/codesentinel`, changeable with `--data-d
 | `error: provide PATH or --project-id` | `audit` received neither a path nor `--project-id` |
 | `error: audit task not found: <id>` | Wrong task id, or CLI and worker use different `data_dir` values |
 | `error: task <id> has not produced a report yet (status: <status>)` | The task is still `pending`/`running`; reports are built on demand only for `completed`/`failed`/`paused` |
+| `error: Saved report not found; wait for the audit to complete` / 404 | Comparison or `-f summary`/`format=summary` needs an existing saved report of a completed task; it never builds one. Check the ID and `data_dir` |
+| `error: Choose two different audit tasks` / `error: Select reports from two different audit tasks` / 409 | Baseline and target are the same task or report, or two reports of one task |
+| `error: Both reports must belong to the same project` / 409 | Comparison across projects is rejected |
+| `error: Only completed report snapshots can be used` / 409 | One of the two tasks/reports is not completed; wait for it to finish |
+| `error: Incomplete or inconsistent report snapshot; run a new audit` / `error: Report identity does not match its stored task` / 409 | Stored report content is incomplete, inconsistent, or does not match stored IDs; there is no partial comparison |
+| `error: Ambiguous locations in report; cannot compare reliably` / 409 | One snapshot contains two findings with the same rule, category, path, line, and column |
+| `error: Multiple saved reports for one task; select exact report IDs` / 409 | CLI `compare` keys on task IDs and the task has more than one saved report; use the REST endpoint with report IDs |
+| `error: Use all, added, changed, removed or unchanged` / `error: Page starts at 1; page size must be 1 to 100` / `error: Expected a saved report or task identifier` / 422 | Invalid `kind`, `page`, `page_size`, or empty/over-64-character identifier (API returns 422 `validation_error`; CLI exits 1 for service validation errors, while range and required-option errors are Typer usage errors) |
+| `error: Choose markdown, md, json or summary` | Invalid `report -f` value; it is rejected as a usage error without falling back, and existing files are untouched |
+| `error: Cannot create summary; specify a new writable file` | `report -f summary -o FILE` refuses to overwrite: the target exists or is not writable |
+| `compare` exits 3 | `--fail-on-new` found any added observation at or above the threshold in the whole comparison; this is the intended gate result, and exit 0 is not a certification |
 | `error: task <id> is already completed` (CLI `resume`) / 409 `Cannot resume a terminal task` (API) | Do not resume a finished task (or a cancelled task through the API) |
 | `error: Another process holds the task lease` / 409 `conflict` | Another process or worker holds the task; wait for it and never run the same task from the CLI and the worker at once |
 | `error: requires a completed audit and statically confirmed source finding` | On-demand repair requires a completed task, a statically confirmed (not model-proposed) finding, and an eligible path |
