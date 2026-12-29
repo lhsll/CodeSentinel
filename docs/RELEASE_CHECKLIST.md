@@ -1,4 +1,4 @@
-# Release criteria / 发布验收 · 0.2.0 preview
+# Release criteria / 发布验收 · 0.2.5 preview
 
 **Hold / 暂不可正式发布。** A local pass is not a hosted CI pass. This repository is for software correctness, quality, performance and repair. Its internal protections are not a vulnerability-discovery service. The application does not certify third-party software as safe. Record a specific revision, evidence and platform for each sign-off; never infer success from an absent tool.
 

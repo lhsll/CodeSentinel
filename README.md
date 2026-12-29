@@ -1,6 +1,6 @@
 # CodeSentinel
 
-**Autonomous AI Code Auditor & Repair Engine** · `0.2.0` local preview · [中文快速上手](#中文快速上手) · [Release criteria](docs/RELEASE_CHECKLIST.md)
+**Autonomous AI Code Auditor & Repair Engine** · `0.2.5` local preview · [中文快速上手](#中文快速上手) · [Release criteria](docs/RELEASE_CHECKLIST.md)
 
 CodeSentinel turns an ordinary software defect into a reviewable change. It records the source evidence, proposed diff, before/after tests and review separately. A completed audit does **not** mean all findings were repaired. No merge, push or in-place fix is performed.
 
@@ -36,11 +36,21 @@ codesentinel report --task "$TASK_ID" -f json -o report.json
 # For interrupted tasks only: codesentinel resume "$TASK_ID"
 ```
 
-**Wheel with the web app:** after building `frontend/dist`, run `python scripts/build_wheel.py`. In a new virtual environment install the resulting file with `python -m pip install ./dist/codesentinel-0.2.0-py3-none-any.whl`. The bundled wheel needs neither Node nor a checkout at runtime. Installing directly from source without the Vite step is sufficient for CLI/API only. No public package registry release is implied.
+**Wheel with the web app:** after building `frontend/dist`, run `python scripts/build_wheel.py`. In a new virtual environment install the resulting file with `python -m pip install ./dist/codesentinel-0.2.5-py3-none-any.whl`. The bundled wheel needs neither Node nor a checkout at runtime. Installing directly from source without the Vite step is sufficient for CLI/API only. No public package registry release is implied.
+
+## What changed in 0.2.5 / 0.2.5 变更
+
+`0.2.5` is a patch preview release: Web console polling and event timestamps, discovery and test-result parsing corrections, and bounded model JSON parsing. No database schema, dependency or test-image change, and no new live model call. See [Changelog](CHANGELOG.md) and the [verification map](docs/PROGRESS.md).
+
+### Upgrading from 0.2.0 / 从 0.2.0 升级
+
+Stop the API (`codesentinel serve`) and worker (`python -m codesentinel.worker`), back up the data directory, then update the CLI, API and worker together. No migration or schema change is needed. Reports and snapshots saved by `0.1.0` or `0.2.0` stay as stored and remain readable and comparable; you do not need to re-audit to read older reports. Newer scans can report different counts because test-file matching, manifest dependencies and test summaries are classified more correctly. Full reports and comparisons stay private.
+
+升级前先停 API 和 worker 并备份数据目录，再一起更新 CLI、API 与 worker；无需迁移数据库。旧版报告与快照保持原样，可直接读取和比较，不必为读旧报告重新审计；新扫描的计数可能因测试文件、清单依赖和测试摘要归类修正而变化。
 
 ## Compare audits / 比较审计结果
 
-New in `0.2.0`: run `audit` twice on the same registered project. Set `BASE_TASK` and `TASK_ID` to the two returned task IDs, in that order. The comparison uses the saved snapshots, not today's files.
+New in `0.2.0` (still available in `0.2.5`): run `audit` twice on the same registered project. Set `BASE_TASK` and `TASK_ID` to the two returned task IDs, in that order. The comparison uses the saved snapshots, not today's files.
 
 ```sh
 codesentinel compare --baseline "$BASE_TASK" --task "$TASK_ID"

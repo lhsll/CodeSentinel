@@ -2,6 +2,24 @@
 
 Entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). CodeSentinel uses Semantic Versioning. A preview is not a production sign-off or a release to a package index.
 
+## 0.2.5 — Preview patch
+
+### Fixed
+
+- Web console: API polling is single-flight, so a slow response no longer stacks one request per polling tick; an explicit reload requested while a request is in flight runs once it settles. Late responses and errors from a previous selection are discarded, including stale finding action messages and busy states in Findings. Returning to an in-flight repair keeps that finding disabled and does not duplicate the request. Persisted events in the Audit Center use `created_at`, live stream frames may use `ts`, and a missing or invalid timestamp renders as `—` instead of an invalid date.
+- Discovery: UTF-8 BOM is accepted for `.gitignore`, Python shebangs and manifests. Test files are classified by whole directory segments and Go/Ruby/Java conventions (`*_test.go`, `*_spec.rb`, `*Test.java`/`*Tests.java`) instead of substring matches, so paths such as `src/latest/app.py` are not tests. `go.mod` dependencies come only from `require` directives and blocks; comments and `exclude`/`replace`/`retract` entries are ignored. Poetry caret and wildcard constraints still identify dependencies and frameworks.
+- Discovery: malformed but parseable manifests keep their valid fields and record a message in `extra["parse_error"]` instead of aborting project discovery.
+- Testing: unittest skipped and expected-failure tests count as skipped, unexpected successes count as failed, only the last `Ran N tests` plus `OK`/`FAILED` summary is used, and a `Ran` line without a following summary records `status: error` with a note. Node TAP/spec summaries (`#` or `ℹ`) preserve skipped, todo and cancelled counts (cancelled as errors). Incidental "no tests" text does not override actual passed, failed or error counts; an empty collection with skipped modules remains `no_tests`.
+- Model output: structured JSON extraction is bounded to a nesting depth of 64; recursion or an oversized numeric literal fails as a sanitized `StructuredOutputError` without echoing the payload. The affected agent may retry once with schema repair and then degrades.
+
+### Changed
+
+- Upgrading from `0.2.0` requires no database migration, schema or dependency change. Stop the API and worker, back up the data directory, then update the CLI, API and worker together. Saved `0.1.0`/`0.2.0` snapshots remain readable and comparable as stored without re-auditing; newer scans can report different counts because classification was corrected. No new live model call is used for verification, and the offline test image `localhost/codesentinel-test:0.1.0` is unchanged. See [upgrade steps](docs/en/USAGE.md#upgrading-from-020).
+
+### 中文摘要
+
+修复控制台轮询重叠与慢请求、事件时间显示、旧发现操作提示串到新选择的问题；修正发现与测试归类：BOM、测试路径整段匹配、Go/Ruby/Java 测试约定、`go.mod` 只读 `require`、Poetry 版本约束、畸形清单保留有效字段并记 `parse_error`；unittest 的跳过、预期失败、非预期成功与缺失摘要不再冒充通过，Node 汇总保留跳过/todo/取消；模型 JSON 限制嵌套 64 层并安全降级。无表结构或依赖变更，未新增真实模型调用，测试镜像仍为 `0.1.0`。从 `0.2.0` 升级请停 API 与 worker、备份数据目录后一起更新；旧快照保持原样可直接读取，无需重新审计，新扫描计数可能因归类修正而变化。详见 [升级步骤](docs/zh/USAGE.md#从-020-升级)。
+
 ## 0.2.0 — Preview
 
 ### Added

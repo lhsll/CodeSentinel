@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -285,6 +285,93 @@ describe('Findings page', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: '[FIXTURE] Off-by-one in pagination helper' })).not.toBeInTheDocument())
     await user.type(screen.getByLabelText('Search'), 'no-match')
     expect(await screen.findByText('No findings match these filters')).toBeInTheDocument()
+  })
+
+  it('does not show a late confirm result on the finding selected afterwards', async () => {
+    let resolveConfirm: (r: Response) => void = () => {}
+    mockApi((url, init) => {
+      if (url.includes('/findings/finding-fixture-1/status') && init?.method === 'PATCH') {
+        return new Promise<Response>((resolve) => { resolveConfirm = resolve })
+      }
+      return null
+    })
+    renderWithRouter(<FindingsPage />, ['/findings?focus=finding-fixture-1'])
+    expect(await screen.findByRole('heading', { level: 3, name: '[FIXTURE] Off-by-one in pagination helper' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    fireEvent.click(screen.getByRole('button', { name: '[FIXTURE] Redundant array copy in hot loop' }))
+    expect(await screen.findByRole('heading', { level: 3, name: '[FIXTURE] Redundant array copy in hot loop' })).toBeInTheDocument()
+    await act(async () => {
+      resolveConfirm(jsonResponse({ ...findingFixtures[0], status: 'confirmed' }))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(screen.queryByText('Finding confirmed')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 3, name: '[FIXTURE] Redundant array copy in hot loop' })).toBeInTheDocument()
+  })
+
+  it('does not show a late action failure or busy state on the finding selected afterwards', async () => {
+    let resolveRepair: (r: Response) => void = () => {}
+    mockApi((url, init) => {
+      if (url.includes('/findings/finding-fixture-2/repair') && init?.method === 'POST') {
+        return new Promise<Response>((resolve) => { resolveRepair = resolve })
+      }
+      return null
+    })
+    renderWithRouter(<FindingsPage />, ['/findings?focus=finding-fixture-2'])
+    fireEvent.click(await screen.findByRole('button', { name: 'Repair now' }))
+    expect(screen.getByRole('button', { name: 'Repairing…' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '[FIXTURE] Off-by-one in pagination helper' }))
+    expect(await screen.findByRole('heading', { level: 3, name: '[FIXTURE] Off-by-one in pagination helper' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Repairing…' })).not.toBeInTheDocument()
+    await act(async () => {
+      resolveRepair(jsonResponse({ error: { code: 'repair_conflict', message: 'fixture repair rejected' } }, 409))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(screen.queryByText('fixture repair rejected')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 3, name: '[FIXTURE] Off-by-one in pagination helper' })).toBeInTheDocument()
+  })
+
+  it('keeps a repair disabled when returning to its finding and drops its old banner after A -> B -> A', async () => {
+    const repairs: Array<(r: Response) => void> = []
+    mockApi((url, init) => {
+      if (url.includes('/findings/finding-fixture-2/repair') && init?.method === 'POST') {
+        return new Promise<Response>((resolve) => { repairs.push(resolve) })
+      }
+      return null
+    })
+    renderWithRouter(<FindingsPage />, ['/findings?focus=finding-fixture-2'])
+    fireEvent.click(await screen.findByRole('button', { name: 'Repair now' }))
+    expect(screen.getByRole('button', { name: 'Repairing…' })).toBeDisabled()
+    expect(repairs).toHaveLength(1)
+
+    fireEvent.click(screen.getByRole('button', { name: '[FIXTURE] Off-by-one in pagination helper' }))
+    expect(await screen.findByRole('heading', { level: 3, name: '[FIXTURE] Off-by-one in pagination helper' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Repair/ })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '[FIXTURE] Redundant array copy in hot loop' }))
+    expect(await screen.findByRole('heading', { level: 3, name: '[FIXTURE] Redundant array copy in hot loop' })).toBeInTheDocument()
+    const stillBusy = screen.getByRole('button', { name: 'Repairing…' })
+    expect(stillBusy).toBeDisabled()
+    fireEvent.click(stillBusy)
+    expect(repairs).toHaveLength(1)
+
+    await act(async () => {
+      repairs[0](jsonResponse({ finding: { ...findingFixtures[1], status: 'fixed' }, outcome: { status: 'succeeded', message: 'first fixture repair', verified: true } }))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(screen.queryByText(/first fixture repair/)).not.toBeInTheDocument()
+    const again = screen.getByRole('button', { name: 'Repair now' })
+    expect(again).toBeEnabled()
+
+    fireEvent.click(again)
+    expect(repairs).toHaveLength(2)
+    expect(screen.getByRole('button', { name: 'Repairing…' })).toBeDisabled()
+    await act(async () => {
+      repairs[1](jsonResponse({ finding: { ...findingFixtures[1], status: 'fixed' }, outcome: { status: 'succeeded', message: 'second fixture repair', verified: true } }))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(await screen.findByText(/second fixture repair/)).toBeInTheDocument()
+    expect(screen.queryByText(/first fixture repair/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Repair now' })).toBeEnabled()
   })
 
   it('shows an action error when repair fails', async () => {

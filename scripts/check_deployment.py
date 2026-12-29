@@ -70,7 +70,7 @@ CONTEXT_FORBIDDEN = (
     ".venv/bin/python",
     "frontend/node_modules/react/index.js",
     "frontend/dist/index.html",
-    "dist/codesentinel-0.2.0-py3-none-any.whl",
+    "dist/codesentinel-0.2.5-py3-none-any.whl",
     ".coverage",
     ".mypy_cache/3.13/cache.json",
     ".ruff_cache/0.17.8/index",
@@ -539,8 +539,8 @@ def check_compose(report: Report) -> None:
             report.check(f"{name}: service present", False)
             continue
         report.check(
-            f"{name}: FROM image codesentinel:0.2.0",
-            service.get("image") == "codesentinel:0.2.0",
+            f"{name}: FROM image codesentinel:0.2.5",
+            service.get("image") == "codesentinel:0.2.5",
             str(service.get("image")),
         )
         report.check(

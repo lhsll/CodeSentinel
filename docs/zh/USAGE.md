@@ -1,6 +1,6 @@
 # 使用说明
 
-适用于 CodeSentinel `0.2.0`。本文覆盖安装、配置、CLI、独立 worker、REST/Web 控制台、模型提供商、PostgreSQL、测试执行限制与排障。验收步骤和待验证项目见 [发布检查单](../RELEASE_CHECKLIST.md)。容器部署见 [部署说明](../DEPLOYMENT.md)。
+适用于 CodeSentinel `0.2.5`。本文覆盖安装、配置、CLI、独立 worker、REST/Web 控制台、模型提供商、PostgreSQL、测试执行限制与排障。验收步骤和待验证项目见 [发布检查单](../RELEASE_CHECKLIST.md)。容器部署见 [部署说明](../DEPLOYMENT.md)。
 
 ## 目的与适用场景
 
@@ -35,7 +35,7 @@ uv run codesentinel --version
 - `uv sync --locked` 按 `uv.lock` 解析依赖；不加 extra 也能运行核心 CLI/API。`dev` 安装 pytest、pytest-asyncio、pytest-cov、ruff、mypy、types-PyYAML；`treesitter` 安装 `tree-sitter` 与 python/javascript/typescript/go/java/rust 语法包；`postgres` 安装 `psycopg[binary]`。
 - 从源码运行 Web 控制台前必须构建前端（`npm run build` 执行 `tsc -b && vite build`，产物在 `frontend/dist`）。HTTP API 和 CLI 不依赖前端文件。
 - 源码树中 `serve` 会自动寻找 `frontend/dist`，通常不需要设置 `CODESENTINEL_FRONTEND_DIR`；显式设置该变量可以覆盖查找结果。
-- `python -m codesentinel` 与 `python -m codesentinel.worker` 都是可用入口；`uv run codesentinel --version` 输出 `codesentinel 0.2.0`。
+- `python -m codesentinel` 与 `python -m codesentinel.worker` 都是可用入口；`uv run codesentinel --version` 输出 `codesentinel 0.2.5`。
 
 ### 构建并安装 wheel（前端已内嵌）
 
@@ -46,14 +46,24 @@ cd /path/to/CodeSentinel
 cd frontend && npm ci && npm run build && cd ..
 python3 scripts/build_wheel.py --output dist
 # 在目标虚拟环境中安装：
-uv pip install dist/codesentinel-0.2.0-py3-none-any.whl
-# 或 python3 -m pip install dist/codesentinel-0.2.0-py3-none-any.whl
+uv pip install dist/codesentinel-0.2.5-py3-none-any.whl
+# 或 python3 -m pip install dist/codesentinel-0.2.5-py3-none-any.whl
 codesentinel --version
 ```
 
 - `scripts/build_wheel.py` 需要 `frontend/dist/index.html` 及 `assets/*.js`、`assets/*.css` 已存在，并要求 `uv` 在 `PATH` 中（它在临时目录调用 `uv build --wheel`）。缺少前端产物时报 `Missing assets: first run npm ci && npm run build in frontend/`；缺少 `uv` 时报 `uv is required to build a distribution`。
 - 脚本会把前端资源复制到临时源码树的 `src/codesentinel/web/`，校验 HTML 引用的资源确实已打包，并断言 wheel 中包含 `codesentinel/web/*` 与 Alembic 迁移版本 `0001`，不包含 `node_modules`、`__pycache__`。成功后把 wheel 复制到 `--output` 目录（默认 `dist/`），并打印 SHA-256 与文件名。
 - 安装后的 `serve` 会从包内 `codesentinel/web` 找到前端；`CODESENTINEL_FRONTEND_DIR` 仍可覆盖。若没有前端目录，服务只提供 API。
+
+## 从 0.2.0 升级
+
+`0.2.5` 为补丁预览版，相对 `0.2.0` 没有数据库迁移、表结构或依赖变更。
+
+1. 停止 API（`codesentinel serve`）和独立 worker（`python -m codesentinel.worker`）。
+2. 备份数据目录（默认 `~/.local/share/codesentinel`），包括 `codesentinel.db` 与 `reports/`。
+3. 将 CLI、API 与 worker 一起更新到 `0.2.5`。
+
+`0.1.0` 与 `0.2.0` 写入的报告和已保存快照保持原样，无需重新审计即可读取与比较，旧快照不会被改写；与不同工具版本比较时会附加版本警告。由于测试文件、清单依赖与测试摘要归类已修正，新扫描和审计的发现数或测试计数可能不同；需要更新计数时再重跑审计。离线测试镜像仍为 `localhost/codesentinel-test:0.1.0`。
 
 ## 最小可运行示例
 
@@ -262,6 +272,7 @@ workflow:
 - **`max_tokens` 是单次模型响应的 token 上限，不是下限**：调用方传入值时路由器取 `min(调用方请求值, 配置的 max_tokens)`，未传时使用配置值；OpenAI 兼容与 Anthropic 请求以 `max_tokens` 发送，Ollama 以 `options.num_predict` 发送。
 - 路由 role 名：`default`、`architecture`、`bug_hunter`、`compatibility`、`performance`、`quality`、`repair`、`review`。提供方 id 非空且唯一。优先用明确的角色列表，再用 `default`。两项都不存在时，才按全部可用提供方的顺序尝试。列表去重后严格限制目的地；空列表或列出的提供方都不可用时不发请求，角色转为降级。只希望显式选中的角色可联网时设置 `default: []`。手动 `doctor --check-providers` 仍会检查所有配置且可用的提供方。
 - 失败处理：每次路由在单个提供方上最多进行 `1 + max_retries` 次逻辑尝试。OpenAI 兼容端启用 JSON 模式时，HTTP 400 可能在该次尝试内去掉 `response_format` 再发一次；代理的结构化纠错也可能另发一次路由请求。超时与不可用在额度及熔断允许时才重试并退避，认证/协议错误直接跳到下一个提供方；默认连续 3 次失败后熔断 60 秒（`models.circuit_breaker_threshold`、`models.circuit_breaker_cooldown_s`），冷却中的提供方不会收到新的补全请求。全部不可用时返回 `provider_unavailable`；冷却到期后的新调用会重新尝试。在途请求不撤回，状态为路由器实例内存，不跨进程共享。
+- 结构化模型 JSON 的嵌套深度上限为 64。更深的 JSON、递归或超大数值字面量会以脱敏后的 `StructuredOutputError` 失败，不回显载荷；代理可经一次模式修复重试，之后降级。
 - 模型输出只是提案：会重新对照源码校验、标记 `model_proposed`、不提升严重度，也不作为自动修复的输入（按需修复要求静态确认的发现）。
 - `doctor --check-providers` 发送的是健康检查 GET，而不是补全请求：OpenAI 兼容/DeepSeek 查 `GET {base_url}/models`，Anthropic 查 `GET {base_url}/v1/models`，Ollama 查 `GET {base_url}/api/tags`（还要求模型已拉取）。探测失败的提供方在诊断中记为 `warn`。
 
@@ -359,6 +370,8 @@ uv run codesentinel serve
 
 本地前端开发（热更新）：`cd frontend && npm run dev`，Vite 监听 5173，把 `/api`（含 WebSocket）代理到 `VITE_API_TARGET`，默认 `http://127.0.0.1:8765`。
 
+控制台轮询为单飞：慢响应不会与下一次轮询重叠，请求进行中收到的显式刷新会在该请求结束后立即执行。上一次选择迟到的响应或错误会被丢弃，旧发现的操作提示和忙碌状态不会显示到新选中的发现上。持久事件使用 `created_at`，实时流帧可能带 `ts`；时间缺失或非法时显示为 `—`。
+
 服务的访问限制（单操作者本地权限模型，不是多用户认证）：
 
 - `serve` 只接受回环绑定 `127.0.0.1`、`localhost`、`::1`，其它 `--host` 报 `serve is loopback only` 并以非 0 退出。
@@ -454,7 +467,7 @@ CODESENTINEL_TRUSTED_FIXTURES=1 uv run codesentinel test --task <task_id>
 测试执行本身的规则：
 
 - 只运行项目画像检测出的那一条 `test_command`（Python 默认 `python3 -m pytest -q`、Node `npm test --silent`、Go `go test ./...`、Rust `cargo test --quiet`、Java `mvn -q test`、Ruby `bundle exec rspec`、PHP `vendor/bin/phpunit` 等常见形态），不会安装依赖、不会跑构建脚本；没有检测到测试命令时 `codesentinel test` 返回 `status: no_tests` 并退出 0。
-- 测试输出按摘要行启发式解析（pytest/unittest/node/cargo），解析不到计数不报错；退出码 126/127 且无计数记为 `error`。
+- 测试输出按末尾摘要行启发式解析（pytest/unittest/node/cargo）。unittest 的跳过与预期失败计为 skipped，非预期成功计为 failed；最后的 `Ran N tests` 后没有 `OK`/`FAILED` 摘要时记为 `error` 并附说明。Node TAP/spec 摘要（`#` 或 `ℹ`）保留 skipped、todo 与 cancelled（cancelled 计入 errors）。已有通过、失败或错误计数时，输出中顺带出现的「no tests」字样不会覆盖结果；零收集但有模块跳过时仍记为 `no_tests`。其它输出缺少计数不报错；退出码 126/127 且无计数记为 `error`。
 - `fixed` 表示补丁已应用且独立评审通过；只有回归测试通过且与基线相比不倒退（`compare_tests`）才会升为 `verified`，报告里的 `verified_fixed` 只统计这些。若项目有测试且 `repair.run_tests=true`，但测试被阻止、失败或无法比较基线，补丁会回滚（`rolled_back`），修复不会留在 `fixed`。只有没配置测试或关闭回归测试时，评审通过的补丁才可能停在 `fixed`（`verified=false`）。
 
 ### 输出文件

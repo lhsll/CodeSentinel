@@ -1,6 +1,6 @@
 # Architecture
 
-Applies to CodeSentinel `0.2.0` preview. This document reflects the current `src/` working tree;
+Applies to CodeSentinel `0.2.5` preview. This document reflects the current `src/` working tree;
 numbers quoted are source defaults in `core/config.py`. It covers only general correctness, quality,
 performance, and compatibility analysis plus the platform's own safeguards. CodeSentinel is **not**
 a vulnerability scanner and provides no exploit, attack, or external probing capability.

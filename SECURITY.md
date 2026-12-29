@@ -1,20 +1,20 @@
 # Security Policy / 安全政策
 
-CodeSentinel is a local, single-user developer tool in `0.2.0` preview. This policy covers the
+CodeSentinel is a local, single-user developer tool in `0.2.5` preview. This policy covers the
 security of the platform itself: its execution boundary, local service, data handling, and secret
 redaction. It is not a vulnerability disclosure programme for the code that CodeSentinel analyses.
 
-CodeSentinel 目前是 `0.2.0` 预览版的本地单用户开发工具。本政策针对平台自身的安全边界：执行隔离、
+CodeSentinel 目前是 `0.2.5` 预览版的本地单用户开发工具。本政策针对平台自身的安全边界：执行隔离、
 本地服务、数据处理与密钥脱敏；不是针对“被分析项目代码”的漏洞披露计划。
 
 ## Supported versions / 支持版本
 
 | Version | Status | Security fixes |
 | --- | --- | --- |
-| 0.2.0 preview (current line) | In development | Best effort on the current line only |
+| 0.2.5 preview (current line) | In development | Best effort on the current line only |
 | Any older build or fork | Unsupported | None |
 
-`0.2.0` 仍在开发中，仅当前版本线接受安全修复，按尽力而为处理；更早的构建或分支不受支持。
+`0.2.5` 仍在开发中，仅当前版本线接受安全修复，按尽力而为处理；更早的构建或分支不受支持。
 
 ## Scope / 范围
 

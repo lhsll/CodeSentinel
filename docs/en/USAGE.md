@@ -1,6 +1,6 @@
 # Usage
 
-Applies to CodeSentinel `0.2.0`. This document covers installation, configuration, the CLI, the standalone worker, the REST/Web console, model providers, PostgreSQL, test-execution limits, and troubleshooting. See the [release checklist](../RELEASE_CHECKLIST.md) for verification steps and outstanding requirements. Container deployment is covered in [Deployment](../DEPLOYMENT.md).
+Applies to CodeSentinel `0.2.5`. This document covers installation, configuration, the CLI, the standalone worker, the REST/Web console, model providers, PostgreSQL, test-execution limits, and troubleshooting. See the [release checklist](../RELEASE_CHECKLIST.md) for verification steps and outstanding requirements. Container deployment is covered in [Deployment](../DEPLOYMENT.md).
 
 ## Purpose and when to use it
 
@@ -35,7 +35,7 @@ uv run codesentinel --version
 - `uv sync --locked` resolves dependencies from `uv.lock`; the core CLI/API works without extras. `dev` installs pytest, pytest-asyncio, pytest-cov, ruff, mypy, and types-PyYAML; `treesitter` installs `tree-sitter` plus python/javascript/typescript/go/java/rust grammars; `postgres` installs `psycopg[binary]`.
 - When running the Web console from a source checkout, build the frontend first (`npm run build` runs `tsc -b && vite build`, output in `frontend/dist`). CLI and HTTP API do not need frontend files.
 - In a source checkout `serve` finds `frontend/dist` automatically; `CODESENTINEL_FRONTEND_DIR` is normally unnecessary and overrides that lookup when set.
-- `python -m codesentinel` and `python -m codesentinel.worker` are equivalent entry points; `uv run codesentinel --version` prints `codesentinel 0.2.0`.
+- `python -m codesentinel` and `python -m codesentinel.worker` are equivalent entry points; `uv run codesentinel --version` prints `codesentinel 0.2.5`.
 
 ### Build and install a wheel (frontend embedded)
 
@@ -46,14 +46,24 @@ cd /path/to/CodeSentinel
 cd frontend && npm ci && npm run build && cd ..
 python3 scripts/build_wheel.py --output dist
 # install into the target virtual environment:
-uv pip install dist/codesentinel-0.2.0-py3-none-any.whl
-# or: python3 -m pip install dist/codesentinel-0.2.0-py3-none-any.whl
+uv pip install dist/codesentinel-0.2.5-py3-none-any.whl
+# or: python3 -m pip install dist/codesentinel-0.2.5-py3-none-any.whl
 codesentinel --version
 ```
 
 - `scripts/build_wheel.py` requires `frontend/dist/index.html` plus `assets/*.js` and `assets/*.css`, and requires `uv` on `PATH` (it invokes `uv build --wheel` in a temporary directory). Missing assets fail with `Missing assets: first run npm ci && npm run build in frontend/`; missing `uv` fails with `uv is required to build a distribution`.
 - The script copies frontend assets into `src/codesentinel/web/` in a temporary tree, verifies that assets referenced by the HTML are present, asserts that the wheel contains `codesentinel/web/*` and the Alembic migration revision `0001`, and rejects `node_modules`/`__pycache__`. It copies the wheel to `--output` (default `dist/`) and prints its SHA-256 and filename.
 - An installed server finds the embedded frontend in `codesentinel/web`; `CODESENTINEL_FRONTEND_DIR` still overrides it. Without any frontend directory the server exposes the API only.
+
+## Upgrading from 0.2.0
+
+`0.2.5` is a patch preview release with no database migration, schema or dependency change relative to `0.2.0`.
+
+1. Stop the API (`codesentinel serve`) and any standalone worker (`python -m codesentinel.worker`).
+2. Back up the data directory (default `~/.local/share/codesentinel`), including `codesentinel.db` and `reports/`.
+3. Update the CLI, API and worker together to `0.2.5`.
+
+Reports and saved snapshots written by `0.1.0` or `0.2.0` remain as stored; they are readable and comparable without re-auditing, and the old snapshot is not rewritten. Comparisons against a different tool version add a version warning. Newer scans and audits can report different finding or test counts because test-file matching, manifest dependency parsing and test-summary parsing were corrected; re-run an audit when you want updated counts. The offline test image stays `localhost/codesentinel-test:0.1.0`.
 
 ## Minimal working example
 
@@ -262,6 +272,7 @@ Providers go under `models.providers[]`; per-role routing goes under `models.rou
 - **`max_tokens` is an upper bound on a single model response, not a floor**: when the caller passes a value, the router sends `min(caller_value, configured max_tokens)`; when the caller omits it, the configured value is used. OpenAI-compatible and Anthropic requests send it as `max_tokens`, Ollama as `options.num_predict`.
 - Routing role names: `default`, `architecture`, `bug_hunter`, `compatibility`, `performance`, `quality`, `repair`, `review`. Provider IDs must be nonempty and unique. Use the role's list when present, otherwise `default`, otherwise all available providers in order. Configured lists are strict and deduplicated. An empty list or no usable listed ID means no completion request for that role. Use `default: []` for opt-in roles. Manual `doctor --check-providers` still probes all available providers.
 - Failure handling: each routed call allows up to `1 + max_retries` logical attempts per provider. In JSON mode the OpenAI-compatible adapter can resend once without `response_format` after a 400 within an attempt. Agent schema repair can start another routed call. Timeout/unavailability retries back off and stop at the circuit limit, while auth/protocol errors jump to the next provider; the circuit breaker opens after 3 failures for 60 seconds by default (`models.circuit_breaker_threshold`, `models.circuit_breaker_cooldown_s`), and cooling providers receive no new completions. If all providers fail or are cooling, the error is `provider_unavailable`. New calls can try again after cooldown. The state belongs to one router instance; running requests are not cancelled.
+- Structured model JSON is bounded to a nesting depth of 64. Deeper JSON, recursion or an oversized numeric literal fails as a sanitized `StructuredOutputError` without echoing the payload; the agent can retry once through schema repair, then degrades.
 - Model output is always a proposal: it is re-checked against source, marked `model_proposed`, never severity-upranked, and is not used as input for automatic repair (on-demand repair requires statically confirmed findings).
 - `doctor --check-providers` sends a health-check GET, not a completion request: OpenAI-compatible/DeepSeek query `GET {base_url}/models`, Anthropic queries `GET {base_url}/v1/models`, and Ollama queries `GET {base_url}/api/tags` (and also checks that the model is pulled). Unreachable providers are reported as `warn` in diagnostics.
 
@@ -359,6 +370,8 @@ On `/reports`, History is paginated server-side (20 per page). Select a target r
 
 Local frontend development (hot reload): `cd frontend && npm run dev`; Vite listens on 5173 and proxies `/api` (including WebSocket) to `VITE_API_TARGET`, default `http://127.0.0.1:8765`.
 
+Console polling is single-flight: a slow response does not overlap the next poll, and an explicit reload during an in-flight request runs as soon as it settles. A late response or error from a previous selection is discarded, so stale finding action messages and busy states do not appear on another finding. Persisted events use `created_at`; live stream frames may carry `ts`, and a missing or invalid timestamp renders as `—`.
+
 Access restrictions of the server (a single-operator local authority, not multi-user authentication):
 
 - `serve` accepts only loopback binds `127.0.0.1`, `localhost`, `::1`; any other `--host` raises `serve is loopback only` and exits non-zero.
@@ -454,7 +467,7 @@ This is **not** an isolation boundary: the process runs as the current user and 
 Test execution rules:
 
 - Only the single `test_command` detected in the project profile runs (Python default `python3 -m pytest -q`, Node `npm test --silent`, Go `go test ./...`, Rust `cargo test --quiet`, Java `mvn -q test`, Ruby `bundle exec rspec`, PHP `vendor/bin/phpunit`, and similar common forms). No dependency installation and no build scripts are run; with no detected test command, `codesentinel test` returns `status: no_tests` and exits 0.
-- Output is parsed heuristically from summary lines (pytest/unittest/node/cargo); missing counts do not raise an error. Exit codes 126/127 with no counts are recorded as `error`.
+- Output is parsed heuristically from the last summary lines (pytest/unittest/node/cargo). Unittest skipped and expected-failure tests count as skipped, unexpected successes count as failed, and a final `Ran N tests` line without a following `OK`/`FAILED` summary is recorded as `error` with a note. Node TAP/spec summaries (`#` or `ℹ`) preserve skipped, todo and cancelled counts (cancelled as errors). Incidental "no tests" text does not override actual passed, failed or error counts; an empty collection with skipped modules remains `no_tests`. Missing counts in other output do not raise an error; exit codes 126/127 with no counts are recorded as `error`.
 - `fixed` means the patch was applied and approved by independent review; it becomes `verified` only when regression tests pass and do not regress against baseline (`compare_tests`), and the report's `verified_fixed` counts only those. If the project has tests and `repair.run_tests=true` but tests are blocked, fail, or cannot be compared with baseline, the patch is rolled back (`rolled_back`) and the repair does not stay `fixed`. Only when tests are not configured or regression testing is disabled can a reviewed patch remain `fixed` (`verified=false`).
 
 ### Output files
