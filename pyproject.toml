@@ -34,7 +34,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-postgres = ["psycopg[binary]>=3.2,<4"]
+postgres = ["psycopg[binary]>=3.3.11,<4"]
 treesitter = [
   "tree-sitter>=0.23,<0.26",
   "tree-sitter-python>=0.23",
