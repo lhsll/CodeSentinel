@@ -1,6 +1,6 @@
 # Usage
 
-Applies to CodeSentinel `0.2.5`. This document covers installation, configuration, the CLI, the standalone worker, the REST/Web console, model providers, PostgreSQL, test-execution limits, and troubleshooting. See the [release checklist](../RELEASE_CHECKLIST.md) for verification steps and outstanding requirements. Container deployment is covered in [Deployment](../DEPLOYMENT.md).
+Applies to CodeSentinel `0.3.0` Preview. This document covers installation, configuration, the CLI, the standalone worker, the REST/Web console, model providers, PostgreSQL, test-execution limits, and troubleshooting. See the [release checklist](../RELEASE_CHECKLIST.md) for verification steps and outstanding requirements. Container deployment is covered in [Deployment](../DEPLOYMENT.md).
 
 ## Purpose and when to use it
 
@@ -35,7 +35,7 @@ uv run codesentinel --version
 - `uv sync --locked` resolves dependencies from `uv.lock`; the core CLI/API works without extras. `dev` installs pytest, pytest-asyncio, pytest-cov, ruff, mypy, and types-PyYAML; `treesitter` installs `tree-sitter` plus python/javascript/typescript/go/java/rust grammars; `postgres` installs `psycopg[binary]`.
 - When running the Web console from a source checkout, build the frontend first (`npm run build` runs `tsc -b && vite build`, output in `frontend/dist`). CLI and HTTP API do not need frontend files.
 - In a source checkout `serve` finds `frontend/dist` automatically; `CODESENTINEL_FRONTEND_DIR` is normally unnecessary and overrides that lookup when set.
-- `python -m codesentinel` and `python -m codesentinel.worker` are equivalent entry points; `uv run codesentinel --version` prints `codesentinel 0.2.5`.
+- `python -m codesentinel` and `python -m codesentinel.worker` are equivalent entry points; `uv run codesentinel --version` prints `codesentinel 0.3.0`.
 
 ### Build and install a wheel (frontend embedded)
 
@@ -46,8 +46,8 @@ cd /path/to/CodeSentinel
 cd frontend && npm ci && npm run build && cd ..
 python3 scripts/build_wheel.py --output dist
 # install into the target virtual environment:
-uv pip install dist/codesentinel-0.2.5-py3-none-any.whl
-# or: python3 -m pip install dist/codesentinel-0.2.5-py3-none-any.whl
+uv pip install dist/codesentinel-0.3.0-py3-none-any.whl
+# or: python3 -m pip install dist/codesentinel-0.3.0-py3-none-any.whl
 codesentinel --version
 ```
 
@@ -55,15 +55,15 @@ codesentinel --version
 - The script copies frontend assets into `src/codesentinel/web/` in a temporary tree, verifies that assets referenced by the HTML are present, asserts that the wheel contains `codesentinel/web/*` and the Alembic migration revision `0001`, and rejects `node_modules`/`__pycache__`. It copies the wheel to `--output` (default `dist/`) and prints its SHA-256 and filename.
 - An installed server finds the embedded frontend in `codesentinel/web`; `CODESENTINEL_FRONTEND_DIR` still overrides it. Without any frontend directory the server exposes the API only.
 
-## Upgrading from 0.2.0
+## Upgrading from 0.2.5
 
-`0.2.5` is a patch preview release with no database migration, schema or dependency change relative to `0.2.0`.
+`0.3.0` is a preview release with no database migration, schema or dependency change relative to `0.2.5`.
 
 1. Stop the API (`codesentinel serve`) and any standalone worker (`python -m codesentinel.worker`).
 2. Back up the data directory (default `~/.local/share/codesentinel`), including `codesentinel.db` and `reports/`.
-3. Update the CLI, API and worker together to `0.2.5`.
+3. Update the CLI, API and worker together to `0.3.0`.
 
-Reports and saved snapshots written by `0.1.0` or `0.2.0` remain as stored; they are readable and comparable without re-auditing, and the old snapshot is not rewritten. Comparisons against a different tool version add a version warning. Newer scans and audits can report different finding or test counts because test-file matching, manifest dependency parsing and test-summary parsing were corrected; re-run an audit when you want updated counts. The offline test image stays `localhost/codesentinel-test:0.1.0`.
+Reports and saved snapshots written by `0.1.0`, `0.2.0` or `0.2.5` remain as stored; they are readable and comparable without re-auditing, and the old snapshot is not rewritten. Comparisons against a different tool version add a version warning. Upgrading does not backfill or rewrite existing repair records: patches generated before `0.3.0` carry no receipt and cannot be handed off, so run a new audit and repair with this version when you need an exportable verified patch (see "Review repair history and export a verified patch"). The offline test image stays `localhost/codesentinel-test:0.1.0`.
 
 ## Minimal working example
 
@@ -101,6 +101,8 @@ Global options live on the root command: `--json`, `--config/-c PATH`, `--data-d
 | `codesentinel scan [PATH] [--no-architecture]` | Read-only detection of languages, frameworks, manifests, tests, architecture | Never modifies or registers the project; `--no-architecture` skips the import graph and call-site index |
 | `codesentinel audit [PATH] [--project-id ID] [--fix] [--max-ai-files N]` | Run an audit synchronously (repair stages depend on mode and policy) | `--fix` means `mode=audit_fix`; repair stages are planned only in that mode when `repair.enabled=true`; one of PATH or `--project-id` is required; exits 1 if the final status is not `completed` |
 | `codesentinel fix --task ID [--auto / --finding FID] [--max N]` | Repair confirmed findings | Neither flag means a dry run; `--finding` repairs one finding; `--auto` runs/resumes an unfinished task first, then repairs `confirmed` findings whose severity is at least `repair.min_severity` (severity rank not higher than the threshold); `--max` accepts 0–100 |
+| `codesentinel repairs --task ID [--page N] [--page-size N] [--json]` | List repair attempts for one task | Lightweight and paginated: newest first, with status, attempt number, strategy and finding summary only; no diffs, test logs, review or worktree path; `--task` is required; `--page` ≥ 1 (default 1), `--page-size` 1–200 (default 20); an unknown task returns an empty page instead of an error |
+| `codesentinel patch --repair REPAIR_ID [--output FILE] [--sha256 HEX] [--json]` | Inspect stored verification and, optionally, export the verified patch | `--repair` takes a repair attempt ID only; without `-o` it inspects and prints metadata without writing a file or the diff; `-o` writes a new file (see "Review repair history and export a verified patch"); `--sha256` must match exactly; `--json` prints metadata only |
 | `codesentinel test --task ID` | Run the detected test command | Runs in an isolated copy; exits 0 for `passed` or `no_tests`, 1 otherwise (the same exit code applies with `--json`) |
 | `codesentinel report --task ID [-f markdown / md / json / summary] [-o FILE]` | Build or export the report, or counts-only summary | `-f summary` prints fixed counts; `-o` with `summary` only creates a new file; an invalid `-f` is rejected; see the `--json` rules below |
 | `codesentinel compare --task ID --baseline ID [--kind all / added / changed / removed / unchanged] [--page N] [--page-size N] [--fail-on-new SEV] [--json]` | Compare two completed saved snapshots of the same project | Task IDs on both sides; read-only over saved reports, no rescan; `--fail-on-new` exits 3; see "Compare saved report snapshots" below |
@@ -111,7 +113,7 @@ Global options live on the root command: `--json`, `--config/-c PATH`, `--data-d
 | `codesentinel serve [--host H] [--port P]` | Start the REST API and Web console | Loopback only, default `127.0.0.1:8765` |
 | `codesentinel version` | Print the version | `codesentinel --version` works too; `version` does not accept `--json` |
 
-Exit codes: `0` success; `1` domain error or a result that does not meet the success condition (the message goes to stderr with the prefix `error: `); `3` only from `compare --fail-on-new` when a new observation at or above the threshold exists; command-line usage errors exit non-zero (usually 2) via Typer. The CLI has no enqueue flag: `audit` always runs synchronously in the current process. Use the REST API plus the standalone worker when you want a queue.
+Exit codes: `0` success; `1` domain error or a result that does not meet the success condition (the message goes to stderr with the prefix `error: `); `3` only from `compare --fail-on-new` when a new observation at or above the threshold exists; command-line usage errors exit non-zero (usually 2) via Typer. `repairs` and `patch` are the exception in `--json` mode: a domain error prints one `{"error": {...}}` line to stdout and exits 1 instead of the `error: ` line on stderr. The CLI has no enqueue flag: `audit` always runs synchronously in the current process. Use the REST API plus the standalone worker when you want a queue.
 
 Exact `report` semantics:
 
@@ -126,7 +128,7 @@ Exact `report` semantics:
 ### JSON output
 
 - `--json` affects successful responses. `test` still emits JSON before exiting 1 for non-passing results, and `compare --fail-on-new` emits the comparison before exiting 3. On domain errors stderr prints `error: <message>` and the exit code is 1 — **not JSON**; when `details` exist, a second line carries JSON truncated to 500 characters. Scripts should key off the exit code.
-- JSON is printed by rich's `print_json` for most commands; the JSON printed by `report`, `compare --json`, and `report -f summary` is written as plain text via `print`/`typer.echo` (`compare --json` escapes non-ASCII). Terminal output may carry colours and indentation; redirected or piped output is plain text that `json.loads` accepts.
+- JSON is printed by rich's `print_json` for most commands; the JSON printed by `report`, `compare --json`, and `report -f summary` is written as plain text via `print`/`typer.echo` (`compare --json` escapes non-ASCII). Terminal output may carry colours and indentation; redirected or piped output is plain text that `json.loads` accepts. `repairs` and `patch` print through `typer.echo`; with `--json` (including the global `--json` placed before the subcommand) a domain error is one `{"error": {"code", "message", "details"}}` line on stdout with exit code 1, while human mode writes the `error: …` line to stderr.
 
 | Command | JSON shape |
 | --- | --- |
@@ -140,6 +142,8 @@ Exact `report` semantics:
 | `report ... --output FILE --json` | `{"report_id", "output", "format"}` (not used with `-f summary`) |
 | `report --task ID -f summary [--json]` | Counts-only summary object (fixed keys; see below); with `-o` and `--json`, stdout is still this object |
 | `compare --task ID --baseline ID --json` | `{"report_id", "baseline_id", "counts", "added_by_severity", "warnings", "items", "total", "page", "page_size", "pages"}` |
+| `repairs --task ID --json` | Pagination object `{items, total, page, page_size, pages}`; each item carries only `id`, `task_id`, `finding_id`, `attempt_no`, `status`, `strategy`, `started_at`, `finished_at` and `finding` (`id`, `rule_id`, `title`); no patches, diff, test logs, review or worktree path; `pages` is 0 when `total` is 0 |
+| `patch --repair ID --json` | Metadata `{available, reason, sha256, source_sha256, bytes, baseline, regression}`, never the diff; when unavailable, `available` is `false`, `sha256`/`source_sha256` are `null`, `bytes` is `0`, and `baseline`/`regression` are `null` |
 | `config --json` | Same public config as `GET /api/v1/config` (secrets masked, includes `runtime_overrides`) |
 | `config get KEY --json` | `{"<key>": <value>}`; without `--json` a scalar value is printed bare (e.g. `3`) and an object or list is printed as JSON |
 | `config set KEY VALUE --json` | `{"key", "value"}`; without `--json` prints `key = value` |
@@ -186,6 +190,46 @@ uv run codesentinel compare --baseline <baseline_task_id> --task <target_task_id
 | `analyzers_run`, `analyzers_skipped` | Counts of analyzer inventory entries whose `ran` is true or false |
 
 The object is built from counts with fixed keys and enum names; it contains no code, file paths, finding IDs, titles, task IDs, or report IDs. It requires an existing completed report snapshot and never builds a missing report. `evidence_matched` is the evidence flag, not repair verification; counts are not a quality certificate. See the `report` semantics above for `-o` (new file only) and `--json` stdout rules, and the REST table below for download filenames.
+
+### Review repair history and export a verified patch
+
+`codesentinel repairs --task ID` pages through the repair attempts of one task, and `codesentinel patch --repair REPAIR_ID` inspects the stored verification evidence; only `-o` writes a patch file. Both read existing rows in the local database: they do not rescan the project, run tests, call models, or modify project files. An exported patch is the private snapshot stored at audit time, not a diff regenerated from the current checkout.
+
+```bash
+# Lightweight list: newest first, no diffs or test logs
+uv run codesentinel repairs --task <task_id>
+
+# Inspect only: availability, source fingerprint, patch digest, bytes and test counts
+uv run codesentinel patch --repair <repair_id>
+
+# Controlled export: check the digest first, then write a new file
+# (the destination directory must already exist and lie outside the project)
+install -d -m 700 ~/codesentinel-handoff
+uv run codesentinel patch --repair <repair_id> \
+  --sha256 <handoff.sha256> -o ~/codesentinel-handoff/codesentinel.patch
+```
+
+- `repairs --task` requires `--task` (marked required in `--help`); `--page` starts at 1 (default 1) and `--page-size` is 1–200 (default 20). Human-readable output prints the total and page number, then one line per attempt with ID, status, `#attempt_no` and rule ID; it hints the next page when `page < pages`, and `Inspect: codesentinel patch --repair REPAIR_ID` when the page has items. An unknown task ID prints `0 repair attempt(s) · page 1` and exits 0: listing does not check whether the task exists. REST `brief=1` is the same lightweight view (see the REST table below).
+- Without `-o`, `patch --repair` only inspects: human mode prints `Verified patch · N bytes (private snapshot, not merged)`, `Source SHA-256` and `Patch SHA-256`, the `baseline`/`regression` counts, and a reminder to compare the source digest and review the diff; an unavailable handoff prints `Unavailable: <reason>` and exits 0 (when `--sha256` is also given, an unavailable handoff fails with exit 1 instead of printing `Unavailable:`). `--json` prints metadata only and never the diff. `--repair` accepts a repair attempt ID, not a finding or task ID.
+
+**When a handoff is available.** On every detail read and every download the server rechecks the original stored record against the current rules; it looks neither at the current checkout nor at any redacted serialization. `handoff` in the detail response is `available: true` with `reason: "ready"` only when all of these hold:
+
+- The repair attempt has `status: succeeded`, a finish time and no error, and maps to a `completed` audit of the same project whose registered root path is absolute.
+- The finding has status `verified`, the evidence-match flag `verified` is true, and `model_proposed` is false.
+- Independent review has `verdict: approve`, an empty `reasons` list, and every check true (`diff_non_empty`, `scope_limited`, `size_within_limit`, `no_test_modification`, `tests_not_weakened`, `no_dangerous_patterns`, `change_is_real`, `syntax_valid`, `tests_not_failing`, and any others present).
+- There is exactly one applied `unified_diff` patch, it covers only the finding's one file, and it still satisfies the current patch policy: eligible path, no redaction marker, no `\r`, trailing newline, single-file diff of at most 256000 characters (the displayed byte count uses UTF-8), changed lines within the current `repair.max_patch_lines`, and line counts equal to the stored added/removed counts.
+- The patch carries the receipt written upon application in the isolated copy (`version` 1 with `repair_id`, `source_sha256`, `sha256`), and recomputing it from the stored diff and the finding's stored `source_sha256` matches the stored values exactly.
+- A baseline and a regression test row exist for the same command, and their counts match the stored test summaries item by item; the baseline status is `passed` or `failed` (never `no_tests`), the regression status is `passed` with `exit_code` 0 and `ok: true`, and `compare_tests` accepts it.
+
+So a repair with no tests (`no_tests`) or one that only reached `fixed` cannot be handed off. Older records have no receipt and are never backfilled, so they stay unavailable; re-run the audit and repair with this version. Lowering `repair.max_patch_lines` later also makes a previously available patch fail the current policy on the next check.
+
+**Controlled export.** A file is written only with `-o FILE`, and its bytes are exactly the stored snapshot that passed the digest check:
+
+- The target must be a new file whose parent directory already exists; the resolved parent (including a symlinked alias) must lie outside the source project, otherwise `error: Save outside the source project.`; an empty name or `..` reports `error: Choose a new file outside the source project.`.
+- An existing target (or a symlink pointing at one) reports `error: Output exists. Choose a new file.`; nothing is overwritten and no symlink is followed. The bytes are staged in a `.patch-*` temporary file in the same directory, `fsync`ed, and then hard-linked to the target name; a failure leaves no partial file and does not fall back to a cross-filesystem copy, reporting `error: Cannot save patch. Check the destination and hard-link support.`. A successful file is owner-read/write only (`0600`).
+- `--sha256` requires 64 lowercase hex characters; a malformed value reports `error: Expected a lowercase SHA-256 digest.`, and a value that differs from the stored patch digest reports `error: Patch digest mismatch. Inspect the repair again.`; neither writes a file. `--sha256` without `-o` only re-verifies the digest. An API `sha256` query parameter outside `^[0-9a-f]{64}$` fails query validation with 422 `validation_error`.
+
+**Review manually; no comparison, no merge.** A patch contains a source-code diff, so the exported file, the raw diff preview and reports are all private data; keep them in a directory only you can read. The tool never compares the patch with the current file: if the source changed after the audit, it neither detects nor reports that, and only `source_sha256` is available for your own fingerprint comparison; review an exported patch in an isolated copy (a temporary directory or disposable worktree) before deciding to use it. Download and export only copy bytes: nothing is applied, merged or committed, and project files stay untouched. `verified` describes tests and independent review inside an isolated copy, not a merge. The receipt is an integrity check for the trusted local database, not a digital signature: it detects inconsistencies between records but cannot prove the patch is correct, and anyone who can rewrite the database can rewrite the receipt.
 
 ### Config file and environment variables
 
@@ -368,6 +412,8 @@ Open `http://127.0.0.1:8765/` for the Web console; `http://127.0.0.1:8765/docs` 
 
 On `/reports`, History is paginated server-side (20 per page). Select a target report first (from History, a `?id=` link, or a `?task=` deep link), then press `Pin baseline` on another completed report of the same project; the button appears only for eligible reports. Choose a category (`All`, `Added`, `Changed`, `Removed`, `Unchanged`) and press `Compare` to load results; after that, changing the category or page refreshes them from the server. The selected report and a pinned baseline survive History page changes; an ineligible baseline is flagged and disables comparison until another is pinned or the baseline is cleared. Counts are always totals; items are paginated 20 per page. Removed items are labeled as no longer observed, not fixed. `Download counts only` appears for completed reports and downloads `codesentinel-summary.json` (`format=summary`); full reports and comparisons are private.
 
+On `/repairs`, the attempt list on the left is paginated server-side with `brief=1`, 20 per page; `?task=<task_id>` narrows it to one task (with a task-filter bar and `Clear filter`), `?id=<repair_id>` selects the detail, and both can be combined. The detail is hidden if the repair is outside the selected task. The list refreshes automatically; click `Refresh evidence` to reload the detail. A failed reload hides the stale download until a successful `Retry`. The `Verified patch handoff` panel in the detail shows the patch SHA-256, the original source fingerprint, the exact byte size, and the before (`Before (baseline)`) and after (`After (regression)`) counts for `Passed`, `Failed`, `Errors` and `Skipped`. The `Download verified patch` link (native download, filename `codesentinel.patch`, pointing at `/api/v1/repairs/{id}/patch?sha256=…`) appears only when `available: true`, `reason: "ready"`, both fingerprints and the byte size are well formed, the test counts are complete, and the handoff belongs to the selected `?id=`; the patch bytes are not requested until you activate the link. Otherwise the panel shows `Verified patch unavailable` with the server's reason, or `Verified patch blocked` when metadata is incomplete or the ID does not match, and download stays disabled. If the response has no `handoff` field (for example against an older server), the panel says the legacy record has no handoff metadata and keeps the raw patch preview, test runs and review checks below.
+
 Local frontend development (hot reload): `cd frontend && npm run dev`; Vite listens on 5173 and proxies `/api` (including WebSocket) to `VITE_API_TARGET`, default `http://127.0.0.1:8765`.
 
 Console polling is single-flight: a slow response does not overlap the next poll, and an explicit reload during an in-flight request runs as soon as it settles. A late response or error from a previous selection is discarded, so stale finding action messages and busy states do not appear on another finding. Persisted events use `created_at`; live stream frames may carry `ts`, and a missing or invalid timestamp renders as `—`.
@@ -406,8 +452,9 @@ REST endpoints (base path `/api/v1`):
 | `PATCH /findings/{finding_id}/status` | Body `{"status", "reason"?}`; invalid transitions return 422 `validation_error`; `fixed`/`verified`/`fix_planned` cannot be set directly without repair evidence |
 | `POST /findings/{finding_id}/suppress` | Body `{"reason"?}`, defaults to `suppressed by user` |
 | `POST /findings/{finding_id}/repair` | On-demand repair of one confirmed finding; returns `{"finding", "outcome"}`; requires a completed audit, a statically confirmed finding (not `model_proposed`), and an eligible path |
-| `GET /repairs?task_id=&finding_id=&page=&page_size=` | Paginated repair attempts |
-| `GET /repairs/{repair_id}` | Repair attempt detail with patches, tests, review, and the finding |
+| `GET /repairs?task_id=&finding_id=&page=&page_size=&brief=` | Paginated repair attempts (`page_size` default 50, max 200); `brief=1` returns the lightweight view: newest first, items carry only `id`, `task_id`, `finding_id`, `attempt_no`, `status`, `strategy`, `started_at`, `finished_at` and `finding{id, rule_id, title}`, without patches, tests, review or worktree path; without `brief` the order is oldest first and patches and tests are included |
+| `GET /repairs/{repair_id}` | Repair attempt detail with patches, tests, review, the finding and `handoff` metadata (`available`, `reason`, `sha256`, `source_sha256`, `bytes`, `baseline`, `regression`); `handoff` is recomputed from the stored record on every request, and older records usually return `available: false` with a reason |
+| `GET /repairs/{repair_id}/patch?sha256=` | Download the exact stored bytes of a verified patch; rechecks stored evidence on every request and never applies the patch; 200 with `Content-Type: text/x-diff` and `Content-Disposition: attachment; filename="codesentinel.patch"`; `sha256` is optional and must match `^[0-9a-f]{64}$`; 404 `not_found` for an unknown attempt, 409 `conflict` when the handoff is unavailable or the digest differs, 422 `validation_error` for a malformed parameter |
 | `GET /reports?page=&page_size=` | Reports list without `content`; items include `project_id`, `task_status`, `project_name`, and `summary` |
 | `GET /reports/by-task/{task_id}` | Report for a task (built on demand when missing) |
 | `GET /reports/{report_id}` | Report detail (Markdown and content) |
@@ -487,6 +534,7 @@ Data directory (default `~/.local/share/codesentinel`, changeable with `--data-d
 ```
 
 - Reports are written to `reports/<task_id>.json|.md` in `final_reporting`, and can also be exported with `codesentinel report --task ID -o FILE` or API `GET /api/v1/reports/{report_id}/export`. When a task is `completed`/`failed`/`paused` and has no report yet, `report` and `GET /audits/{id}/report` build one on demand; `-f summary`, comparison, and the `summary` export never build reports. They do not update saved reports. The application may still initialize its directories and migrate the database during startup. `report -f summary -o FILE` requires a new output file.
+- An exported verified patch is written to the new file named by `-o` or to the browser download directory, not into `data_dir/exports/` (still reserved); it may contain source code and is private data.
 - Sandbox audit record fields: `ts`, `task_id`, `command`, `cwd`, `exit_code`, `timed_out`, `killed_reason`, `duration_ms`, `network_isolation`, `changed_files` (`added`/`modified`/`deleted`).
 - Logs go to stderr only (no log files): `--verbose` sets DEBUG, `log_level` controls the level, and `log_json: true` or `CODESENTINEL_LOG_JSON=true` emits JSON lines. All logs, events, and reports pass through the redacting formatter, but redaction is a safety net only.
 - The original audited project is not modified: patches are applied only in worktrees or shadow copies under `workspaces/`, and review rejection or test failure rolls back and cleans up.
@@ -521,6 +569,11 @@ Data directory (default `~/.local/share/codesentinel`, changeable with `--data-d
 | `error: architecture findings are advisory and not auto-repaired` | `CS-A…` architecture advisories never take part in automatic repair |
 | `error: automatic repair is disabled in configuration` | `repair.enabled` is `false` |
 | `error: no deterministic strategy for this rule and no model provider is available` | No deterministic repair strategy for the rule and no available model provider |
+| `error: Repair attempt not found.` (`patch --repair`) / 404 `not_found` | The repair attempt ID does not exist, or the CLI and API use different `data_dir` values; `--repair` does not take a finding or task ID |
+| `error: Patch digest mismatch. Inspect the repair again.` / 409 `conflict` | `--sha256` or `sha256=` differs from the stored patch digest; read `handoff.sha256` (shown as `Patch SHA-256` in the CLI) again before exporting |
+| `error: Expected a lowercase SHA-256 digest.` (CLI) / 422 `validation_error` (API) | `--sha256` is not 64 lowercase hex characters, or the API `sha256` query value does not match `^[0-9a-f]{64}$` |
+| `error: Save outside the source project.` / `error: Choose a new file outside the source project.` / `error: Output exists. Choose a new file.` / `error: Cannot save patch. Check the destination and hard-link support.` (/ 409 `conflict`) | An `-o` target must be a new file outside the source project whose parent directory exists; an existing target (including a symlink), a missing directory, a full disk or a filesystem without hard links is refused, and existing files are never overwritten |
+| `patch --repair` prints `Unavailable: …`, detail shows `handoff.available: false`, or download returns 409 | The record does not meet the handoff conditions. Common reasons: `Only a successful, finished repair can be exported.` (attempt not successful or unfinished), `This repair needs a matching completed audit.` (task not completed or project path missing), `A fix without verified regression evidence cannot be exported.` (finding is not `verified`, e.g. only `fixed`), `Independent approval and all review checks are required.` (review not approved or a check failed), `Exactly one applied patch is required.` / `The patch does not match this repair.` (patch count or ownership), `No patch receipt. Run a new audit and repair with this version.` (older record without a receipt; never backfilled), `Patch bytes or source fingerprint do not match the stored receipt.` / `Patch content or scope does not meet the current policy.` (digest, source fingerprint or current patch policy), `Matching baseline and passing regression runs are required.` (missing same-command baseline and regression runs, e.g. a project without tests). Run a new audit and repair with this version |
 | `error: max must be between 0 and 100` / `finding belongs to a different task` | `fix --max` out of range, or `--finding` does not belong to `--task` |
 | `error: execution policy is not runtime-editable` / `config key must look like '<section>.<field>'` / `section '<x>' is not runtime-configurable` / `unknown setting '<key>'` / `invalid value for <key>: N validation error(s)` | `config set` accepts only fields of `audit`, `repair`, `sandbox`, `workflow`, and execution-policy fields are locked; check key spelling and value bounds |
 | `error: unknown config key: <key>` | The key does not exist in the public config (e.g. a typo); lookup walks dictionary keys only and cannot index list elements |

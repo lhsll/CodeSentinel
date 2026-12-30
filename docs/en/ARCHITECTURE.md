@@ -1,6 +1,6 @@
 # Architecture
 
-Applies to CodeSentinel `0.2.5` preview. This document reflects the current `src/` working tree;
+Applies to CodeSentinel `0.3.0` preview. This document reflects the current `src/` working tree;
 numbers quoted are source defaults in `core/config.py`. It covers only general correctness, quality,
 performance, and compatibility analysis plus the platform's own safeguards. CodeSentinel is **not**
 a vulnerability scanner and provides no exploit, attack, or external probing capability.
@@ -205,7 +205,13 @@ paging, or identifiers.
 - **Rules.** `Rule` subclasses yield `RuleHit`s from a `RuleMeta` (ID `CS-B…/CS-L…/CS-Q…/CS-P…`,
   category, severity, languages, confidence, validation method, tags). Pattern hits whose snippet no
   longer matches become unverified. Deterministic single-file fixes live in
-  `repair.strategies.STRATEGIES` by rule ID and run in round 1 only.
+  `repair.strategies.STRATEGIES` by rule ID. The workflow tries them in round 1; a new on-demand
+  invocation may retry the rule on its first attempt, never resetting the per-finding budget.
+- **Verified patch handoff.** Both paths record the attempted diff's UTF-8 digest, source digest and
+  attempt ID via `repair.receipt`. `RepairService` uses `services.handoff` to check these against
+  one completed audit, approved single-file edit and matching baseline/regression records. No test,
+  no verified download. The projection is read-only; legacy data is never backfilled. This assumes
+  a trusted local database, not a signature or a check of the user's current project.
 - **Repair policy.** `repair/policy.py` centralises `eligible` (plain relative source path, allowed
   extensions, non-test, not `setup.py`/`build.rs`), `patch_allowed` (single-file `---/+++` diff, valid
   hunk lines only, ≤ line limit, no NUL, redaction-stable, ≤ 256 000 chars), and `compare_tests`.
@@ -221,12 +227,12 @@ paging, or identifiers.
 
 ## Interfaces
 
-- **CLI:** `init`, `scan`, `audit`, `fix`, `test`, `report`, `compare`, `status`, `resume`,
+- **CLI:** `init`, `scan`, `audit`, `fix`, `repairs`, `patch`, `test`, `report`, `compare`, `status`, `resume`,
   `config get|set`, `doctor`, `serve`, `version`; global `--json`, `--config`, `--data-dir`,
   `--verbose`.
 - **API base `/api/v1`:** `health`, `doctor`, `config`, `providers`, `plugins`, `projects`,
   `audits` (`/resume`, `/findings`, `/agents`, `/workflow`, `/report`, `/events`), `findings`
-  (`/suppress`, `/repair`), `repairs`, `reports` (`/{report_id}/compare`,
+  (`/suppress`, `/repair`), `repairs` (`?brief=1`, `/{repair_id}/patch?sha256=…`), `reports` (`/{report_id}/compare`,
   `/export?format=summary`), `events`, WebSocket `/api/v1/ws/tasks/{task_id}`,
   `/docs`, `/api/v1/openapi.json`. Errors: `{"error": {"code", "message", "details"}}`.
 - **Outputs:** reports under `data_dir/reports/<task_id>.json|.md`, sandbox audit log

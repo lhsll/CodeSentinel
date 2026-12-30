@@ -301,6 +301,27 @@ async def test_engine_fixes_finding_and_verifies_with_tests(git_project, tmp_pat
     assert "== None" in (root / "app.py").read_text()  # original workspace untouched
 
 
+async def test_new_invocation_retries_rule_without_spending_empty_attempts(git_project, tmp_path):
+    root = git_project()
+    original = (root / "app.py").read_bytes()
+    engine = make_engine(tmp_path, max_attempts_per_finding=2)
+    kwargs = {
+        "project_root": root,
+        "task_id": "tsk_retry",
+        "has_tests": True,
+        "test_command": ["python3", "-m", "pytest", "-q", "-p", "no:cacheprovider"],
+    }
+    # Simulate a temporarily unavailable runner, then restore the real fixture tests.
+    blocked = {**kwargs, "test_command": ["codesentinel-missing-runner"]}
+    first = await engine.repair(draft("CS-B003", 2), **blocked)
+    assert [(a.attempt_no, a.status) for a in first.attempts] == [(1, "rolled_back")]
+    assert first.verified is False
+    second = await engine.repair(draft("CS-B003", 2), previous_count=1, **kwargs)
+    assert second.verified is True
+    assert [(a.attempt_no, a.strategy) for a in second.attempts] == [(2, "rule:CS-B003")]
+    assert (root / "app.py").read_bytes() == original
+
+
 async def test_engine_rolls_back_when_tests_fail(tmp_path):
     root = tmp_path / "buggy-default"
     root.mkdir()

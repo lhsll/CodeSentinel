@@ -16,6 +16,10 @@ Fixed, repeatable browser regression for the eight CodeSentinel frontend pages.
   filters, repair detail (diff, tests, review), report markdown sanitization + download, agent monitor,
   settings validation/save/doctor, error states with retry on all eight pages, landmarks/skip link,
   44px navigation touch targets and horizontal overflow checks.
+- `patch.spec.ts` checks an old record without a link and a task-filtered history with a digest-pinned
+  download. The fixed download differs from the preview on purpose. Check the filename, exact
+  bytes and layout at 320, 360, 390, 768 and 1440 px. Only the installed-wheel suite compares
+  a real CLI export and a live browser download against the same synthetic repair.
 
 ## Run
 

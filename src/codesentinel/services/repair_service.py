@@ -22,9 +22,11 @@ from codesentinel.core.models import CodeLocation, Evidence, FindingDraft
 from codesentinel.core.redaction import redact
 from codesentinel.repair.engine import AttemptOutcome, RepairEngine
 from codesentinel.repair.policy import eligible
+from codesentinel.repair.receipt import patch_receipt, run_counts
 from codesentinel.repair.strategies import get_strategy
+from codesentinel.services.handoff import Handoff, inspect_attempt
 from codesentinel.services.pagination import paginate
-from codesentinel.services.serializers import repair_to_dict
+from codesentinel.services.serializers import repair_brief, repair_to_dict
 from codesentinel.storage.models import Patch, RepairAttempt, TestExecution
 from codesentinel.storage.repositories import (
     FindingRepository,
@@ -71,18 +73,27 @@ class RepairService:
     def __init__(self, container: AppContainer) -> None:
         self.container = container
 
+    def handoff(self, repair_id: str) -> Handoff:
+        with self.container.db.session() as s:
+            attempt = RepairRepository(s).with_evidence(repair_id)
+            if attempt is None:
+                raise NotFoundError("Repair attempt not found.")
+            return inspect_attempt(attempt, limit=self.container.settings.repair.max_patch_lines)
+
     def get(self, repair_id: str) -> dict[str, Any]:
         with self.container.db.session() as s:
-            rrepo = RepairRepository(s)
-            attempt = rrepo.get_attempt(repair_id)
+            attempt = RepairRepository(s).with_evidence(repair_id)
             if attempt is None:
-                raise NotFoundError(f"repair attempt not found: {repair_id}")
+                raise NotFoundError("Repair attempt not found.")
             data = repair_to_dict(
                 attempt,
-                patches=rrepo.patches_for_attempt(repair_id),
-                tests=rrepo.tests_for_attempt(repair_id),
+                patches=sorted(attempt.patches, key=lambda p: (p.created_at, p.id)),
+                tests=sorted(attempt.tests, key=lambda t: (t.created_at, t.kind, t.id)),
             )
-            finding = FindingRepository(s).get(attempt.finding_id)
+            data["handoff"] = inspect_attempt(
+                attempt, limit=self.container.settings.repair.max_patch_lines
+            ).metadata()
+            finding = attempt.finding
             if finding is not None:
                 data["finding"] = {
                     "id": finding.id,
@@ -101,11 +112,20 @@ class RepairService:
         finding_id: str | None = None,
         page: int = 1,
         page_size: int = 50,
+        brief: bool = False,
     ) -> dict[str, Any]:
         page = max(1, page)
         page_size = max(1, min(page_size, 200))
         with self.container.db.session() as s:
             rrepo = RepairRepository(s)
+            if brief:
+                window, total = rrepo.brief_page(
+                    task_id=task_id,
+                    finding_id=finding_id,
+                    offset=(page - 1) * page_size,
+                    limit=page_size,
+                )
+                return paginate([repair_brief(a) for a in window], total, page, page_size)
             attempts = rrepo.list_attempts(task_id=task_id, finding_id=finding_id)
             total = len(attempts)
             window = attempts[(page - 1) * page_size : page * page_size]
@@ -241,9 +261,18 @@ class RepairService:
                 raise ValidationError(
                     "no deterministic strategy for this rule and no model provider is available"
                 )
-            frepo.set_status(
-                row, FindingStatus.FIX_PLANNED, f"on-demand repair requested by {actor}", actor
-            )
+            # A retry reuses the confirmed audit evidence, not the previous outcome.
+            if status in (FindingStatus.FAILED, FindingStatus.UNRESOLVED):
+                frepo.set_status(
+                    row,
+                    FindingStatus.CONFIRMED,
+                    "retry requested for a statically confirmed finding",
+                    actor,
+                )
+            if status != FindingStatus.FIX_PLANNED:
+                frepo.set_status(
+                    row, FindingStatus.FIX_PLANNED, f"on-demand repair requested by {actor}", actor
+                )
             task_id = row.task_id
             project_root = root
             has_tests = bool(profile.get("has_tests"))
@@ -267,7 +296,11 @@ class RepairService:
                     strategy=attempt.strategy or None,
                     error=redact(attempt.error)[:1000] if attempt.error else None,
                     worktree_path=None,
-                    test_summary={"baseline": attempt.baseline, "regression": attempt.regression},
+                    test_summary={
+                        "baseline": attempt.baseline,
+                        "regression": attempt.regression,
+                        "after": run_counts(attempt.tests[0]) if len(attempt.tests) == 1 else None,
+                    },
                     review_json=attempt.review or {},
                     started_at=_now(),
                     finished_at=_now(),
@@ -284,12 +317,22 @@ class RepairService:
                             lines_added=attempt.lines_added,
                             lines_removed=attempt.lines_removed,
                             generator=attempt.generator or "unknown",
-                            validation_json={"applied": attempt.applied},
+                            validation_json={
+                                "applied": attempt.applied,
+                                "receipt": patch_receipt(attempt_row.id, snapshot, attempt.patch)
+                                if attempt.applied
+                                else None,
+                            },
                             applied=attempt.applied,
                         )
                     )
                 repo.add_attempt(attempt_row)
-                for t in attempt.tests:
+                # The engine runs its baseline once per invocation. Attach that run to
+                # the successful comparison only; retries already keep it in test_summary.
+                runs = list(attempt.tests)
+                if attempt.status == "succeeded" and attempt.baseline and runs:
+                    runs.insert(0, attempt.baseline)
+                for t in runs:
                     repo.add_test(
                         TestExecution(
                             id=new_id("test"),

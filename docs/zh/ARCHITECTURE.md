@@ -1,6 +1,6 @@
 # 架构说明
 
-适用于 CodeSentinel `0.2.5` 预览版。本文对应当前 `src/` 工作树；数字为 `core/config.py` 中的源码
+适用于 CodeSentinel `0.3.0` 预览版。本文对应当前 `src/` 工作树；数字为 `core/config.py` 中的源码
 默认值。本文只描述通用正确性、质量、性能与兼容性分析，以及平台自身的防护。CodeSentinel **不是**
 漏洞扫描器，不提供漏洞利用、攻击或外部探测能力。
 
@@ -183,7 +183,12 @@ kind、分页或标识为 422。
   可选 `ruff`、可选 `mypy`。
 - **规则。** `Rule` 子类依据 `RuleMeta`（ID `CS-B…/CS-L…/CS-Q…/CS-P…`、类别、严重度、语言、置信
   度、验证方式、标签）产出 `RuleHit`。模式匹配片段不再匹配时降为未核实。确定性单文件修复在
-  `repair.strategies.STRATEGIES` 按规则 ID 登记，只在第 1 轮执行。
+  `repair.strategies.STRATEGIES` 按规则 ID 登记。工作流首轮尝试规则；重新发起按需修复时，可在
+  本次调用的第一轮再试规则，按发现累计的次数上限不重置。
+- **已验证补丁交接。** 两条路径通过 `repair.receipt` 记录本次尝试 ID、补丁 UTF-8 摘要和源文件摘要。
+  `RepairService` 通过 `services.handoff` 核对已完成任务、获批的单文件改动以及对应的基线与回归记录。
+  未测试的修复不提供已验证下载。交接仅读取证据，不为旧记录补发收据。此检查依赖可信本地数据库，
+  不是数字签名，也不核实当前工作区内容。
 - **修复策略。** `repair/policy.py` 集中实现 `eligible`（普通相对源码路径、扩展名白名单、非测试、
   非 `setup.py`/`build.rs`）、`patch_allowed`（单文件 `---/+++` diff、仅合法 hunk 行、行数不超限、
   无 NUL、脱敏稳定、不超过 256 000 字符）与 `compare_tests`。补丁只在分离的 Git worktree 或影子
@@ -196,12 +201,12 @@ kind、分页或标识为 422。
 
 ## 接口
 
-- **CLI：** `init`、`scan`、`audit`、`fix`、`test`、`report`、`compare`、`status`、`resume`、
+- **CLI：** `init`、`scan`、`audit`、`fix`、`repairs`、`patch`、`test`、`report`、`compare`、`status`、`resume`、
   `config get|set`、`doctor`、`serve`、`version`；全局 `--json`、`--config`、`--data-dir`、
   `--verbose`。
 - **API 基路径 `/api/v1`：** `health`、`doctor`、`config`、`providers`、`plugins`、`projects`、
   `audits`（`/resume`、`/findings`、`/agents`、`/workflow`、`/report`、`/events`）、`findings`
-  （`/suppress`、`/repair`）、`repairs`、`reports`（`/{report_id}/compare`、
+  （`/suppress`、`/repair`）、`repairs`（`?brief=1`、`/{repair_id}/patch?sha256=…`）、`reports`（`/{report_id}/compare`、
   `/export?format=summary`）、`events`、WebSocket
   `/api/v1/ws/tasks/{task_id}`，以及 `/docs`、`/api/v1/openapi.json`。错误包体：
   `{"error": {"code", "message", "details"}}`。

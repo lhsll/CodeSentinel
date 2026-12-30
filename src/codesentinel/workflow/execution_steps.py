@@ -12,6 +12,7 @@ from codesentinel.repair.patch import (
     check_patch,
 )
 from codesentinel.repair.policy import compare_tests, patch_allowed
+from codesentinel.repair.receipt import patch_receipt, run_counts
 from codesentinel.repair.worktree import worktree_changed_files
 from codesentinel.workflow.repair_steps import RepairSteps
 from codesentinel.workflow.stage_base import StageResult, _round_of
@@ -88,6 +89,7 @@ class ExecutionSteps(RepairSteps):
                 state["patch_id"],
                 applied=True,
                 validation_json={
+                    "receipt": patch_receipt(attempt_id, state["snapshot"], state["patch"]),
                     "applies": True,
                     "scope_ok": True,
                     "max_lines_ok": True,
@@ -176,6 +178,7 @@ class ExecutionSteps(RepairSteps):
                 )
                 ok, status = compare_tests(baseline, after)
                 test_summary["regression"] = {"ok": ok, "status": status}
+                test_summary["after"] = run_counts(after)
                 if ok:
                     self._update_attempt(
                         attempt_id,

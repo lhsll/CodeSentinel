@@ -1,4 +1,4 @@
-# CodeSentinel 0.2.5 — single-operator console image (API + embedded Web UI).
+# CodeSentinel 0.3.0 — single-operator console image (API + embedded Web UI).
 #
 # The API is loopback-only by design: api/app.py::run_server refuses any bind host
 # other than 127.0.0.1 / localhost / ::1 and api/access.py::allowed() rejects every
@@ -7,7 +7,7 @@
 # process binds the host loopback directly. docs/DEPLOYMENT.md explains the trade-offs.
 #
 # Build (needs network for base images, npm registry, PyPI and the git package):
-#   docker build -t codesentinel:0.2.5 .
+#   docker build -t codesentinel:0.3.0 .
 # Do not pass credentials through --build-arg or bake them into a layer.
 
 ARG PYTHON_IMAGE=docker.io/library/python:3.12-slim-bookworm

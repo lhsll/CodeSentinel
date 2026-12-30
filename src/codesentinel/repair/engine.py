@@ -194,7 +194,8 @@ class RepairEngine:
                     feedback=feedback,
                     has_tests=has_tests,
                     test_command=test_command,
-                    strategy_fn=strategy_fn if attempt_no == 1 else None,
+                    # First try of this invocation, not necessarily first in the audit.
+                    strategy_fn=strategy_fn if attempt_no == previous_count + 1 else None,
                     model_ok=model_ok,
                 )
                 attempt.baseline = baseline
@@ -224,7 +225,8 @@ class RepairEngine:
                         "review_reasons": (attempt.review or {}).get("reasons", [])[:5],
                     }
                 )
-                if attempt.patch is None and attempt.strategy == "no_patch":
+                # Further attempts in this invocation would require a model.
+                if not model_ok or (attempt.patch is None and attempt.strategy == "no_patch"):
                     break
             outcome.message = (
                 outcome.message or f"no successful repair after {len(outcome.attempts)} attempt(s)"

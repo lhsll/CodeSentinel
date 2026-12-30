@@ -10,7 +10,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 const emptyPage = { items: [], total: 0, page: 1, page_size: 50, pages: 0 }
-const health = { status: 'ok', version: '0.2.5', database: 'ok', providers_available: [], time: '2026-01-01T00:00:00Z' }
+const health = { status: 'ok', version: '0.3.0', database: 'ok', providers_available: [], time: '2026-01-01T00:00:00Z' }
 
 function mockApi(handler?: (url: string) => Response | null) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {

@@ -187,6 +187,7 @@ function AuditDetail({ taskId }: { taskId: string }) {
             <Link className="btn-primary" to={`/reports?task=${task.id}`}>View report</Link>
           )}
           <Link className="btn-ghost" to={`/findings?task=${task.id}`}>Findings ({task.finding_counts?.total ?? 0})</Link>
+          <Link className="btn-ghost" to={`/repairs?task=${encodeURIComponent(task.id)}`}>Repair history</Link>
         </div>
       </header>
       {audit.error && <ErrorState message={audit.error} onRetry={audit.reload} />}

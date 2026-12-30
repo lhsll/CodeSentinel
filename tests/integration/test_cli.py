@@ -20,13 +20,13 @@ def invoke(data_dir: Path, *args: str):
 def test_version_and_help(data_dir):
     res = runner.invoke(app, ["--version"])
     assert res.exit_code == 0
-    assert "codesentinel 0.2.5" in res.output
+    assert "codesentinel 0.3.0" in res.output
     res = runner.invoke(app, [])
     assert res.exit_code == 0
     assert "Usage" in res.output
     res = runner.invoke(app, ["version"])
     assert res.exit_code == 0
-    assert "0.2.5" in res.output
+    assert "0.3.0" in res.output
     res = invoke(data_dir, "--help")
     assert "audit" in res.output
     assert "resume" in res.output
