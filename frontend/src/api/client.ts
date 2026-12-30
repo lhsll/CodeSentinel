@@ -1,5 +1,5 @@
 import type {
-  AgentExecution, AppConfig, AuditTask, ComparisonKind, DoctorReport, Finding, Health, Page, Project, ReportComparison, RepairAttempt, Report, TaskEvent,
+  AgentExecution, AppConfig, AuditTask, ComparisonKind, DoctorReport, Finding, Health, Page, Project, ReportComparison, RepairAttempt, RepairBrief, Report, TaskEvent,
 } from './types'
 
 export class ApiError extends Error {
@@ -91,7 +91,11 @@ export const api = {
     request<{ finding: Finding; outcome: Record<string, unknown> }>(`/api/v1/findings/${id}/repair`, { method: 'POST' }),
 
   listRepairs: (params: Record<string, string | number> = {}) => request<Page<RepairAttempt>>(`/api/v1/repairs${qs(params)}`),
-  getRepair: (id: string) => request<RepairAttempt>(`/api/v1/repairs/${id}`),
+  repairHistory: (params: { task_id?: string; page: number; page_size: number }) =>
+    request<Page<RepairBrief>>(`/api/v1/repairs${qs({ ...params, brief: 1 })}`),
+  getRepair: (id: string) => request<RepairAttempt>(`/api/v1/repairs/${encodeURIComponent(id)}`),
+  repairPatchUrl: (id: string, sha256: string) =>
+    `/api/v1/repairs/${encodeURIComponent(id)}/patch${qs({ sha256 })}`,
 
   listReports: (page = 1) => request<Page<Report>>(`/api/v1/reports${qs({ page, page_size: 20 })}`),
   getReport: (id: string) => request<Report>(`/api/v1/reports/${encodeURIComponent(id)}`),

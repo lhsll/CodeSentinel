@@ -205,6 +205,23 @@ def test_to_dict(test: TestExecution) -> dict[str, Any]:
     }
 
 
+def repair_brief(attempt: RepairAttempt) -> dict[str, Any]:
+    f = attempt.finding
+    return {
+        "id": attempt.id,
+        "task_id": attempt.task_id,
+        "finding_id": attempt.finding_id,
+        "attempt_no": attempt.attempt_no,
+        "status": attempt.status,
+        "strategy": redact(attempt.strategy) if attempt.strategy else None,
+        "started_at": _iso(attempt.started_at),
+        "finished_at": _iso(attempt.finished_at),
+        "finding": {"id": f.id, "rule_id": redact(f.rule_id), "title": redact(f.title)}
+        if f
+        else None,
+    }
+
+
 def repair_to_dict(
     attempt: RepairAttempt,
     *,

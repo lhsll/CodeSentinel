@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import Any, List
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, load_only
 
 from codesentinel.core.enums import FindingStatus
 from codesentinel.storage.models import (
@@ -259,6 +259,58 @@ class RepairRepository:
         if finding_id:
             stmt = stmt.where(RepairAttempt.finding_id == finding_id)
         return list(self.s.scalars(stmt.order_by(RepairAttempt.started_at)))
+
+    def with_evidence(self, attempt_id: str) -> RepairAttempt | None:
+        """Read one attempt with its owners, patch and test rows in one statement."""
+        stmt = (
+            select(RepairAttempt)
+            .where(RepairAttempt.id == attempt_id)
+            .options(
+                joinedload(RepairAttempt.finding)
+                .joinedload(Finding.task)
+                .joinedload(AuditTask.project)
+                .load_only(Project.root_path),
+                joinedload(RepairAttempt.patches),
+                joinedload(RepairAttempt.tests),
+            )
+        )
+        return self.s.scalars(stmt).unique().one_or_none()
+
+    def brief_page(
+        self, *, task_id: str | None, finding_id: str | None, offset: int, limit: int
+    ) -> tuple[List[RepairAttempt], int]:
+        """Recent attempts, without loading diffs, excerpts, reviews or worktree paths."""
+        a = RepairAttempt
+        filters = []
+        if task_id is not None:
+            filters.append(a.task_id == task_id)
+        if finding_id is not None:
+            filters.append(a.finding_id == finding_id)
+        total = int(self.s.scalar(select(func.count()).select_from(a).where(*filters)) or 0)
+        stmt = (
+            select(a)
+            .where(*filters)
+            .options(
+                load_only(
+                    a.id,
+                    a.task_id,
+                    a.finding_id,
+                    a.attempt_no,
+                    a.status,
+                    a.strategy,
+                    a.started_at,
+                    a.finished_at,
+                    raiseload=True,
+                ),
+                joinedload(a.finding).load_only(
+                    Finding.id, Finding.title, Finding.rule_id, raiseload=True
+                ),
+            )
+            .order_by(a.started_at.desc(), a.id.desc())
+            .offset(min(total, offset))
+            .limit(limit)
+        )
+        return list(self.s.scalars(stmt)), total
 
     def next_attempt_no(self, finding_id: str) -> int:
         current = self.s.scalar(

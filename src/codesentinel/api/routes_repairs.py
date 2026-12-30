@@ -20,16 +20,41 @@ def list_repairs(
     finding_id: str | None = None,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=200),
+    brief: bool = Query(default=False, description="Newest first, no patches or test logs"),
     container: AppContainer = Depends(get_container),
 ) -> dict[str, Any]:
     return container.repairs.list(
-        task_id=task_id, finding_id=finding_id, page=page, page_size=page_size
+        task_id=task_id, finding_id=finding_id, page=page, page_size=page_size, brief=brief
     )
 
 
 @repairs_router.get("/{repair_id}", summary="Repair attempt detail with patches and test runs")
 def get_repair(repair_id: str, container: AppContainer = Depends(get_container)) -> dict[str, Any]:
     return container.repairs.get(repair_id)
+
+
+@repairs_router.get(
+    "/{repair_id}/patch",
+    summary="Download one verified private patch (never applies it)",
+    response_class=Response,
+    responses={
+        200: {"content": {"text/x-diff": {"schema": {"type": "string", "format": "binary"}}}},
+        404: {"description": "Unknown attempt"},
+        409: {"description": "Handoff unavailable or digest mismatch"},
+    },
+)
+def download_patch(
+    repair_id: str,
+    sha256: str | None = Query(default=None, pattern=r"^[0-9a-f]{64}$"),
+    container: AppContainer = Depends(get_container),
+) -> Response:
+    """Recheck stored evidence. Pin the digest from handoff.sha256 on the detail response."""
+    item = container.repairs.handoff(repair_id)
+    return Response(
+        content=item.require(sha256),
+        media_type="text/x-diff",
+        headers={"Content-Disposition": 'attachment; filename="codesentinel.patch"'},
+    )
 
 
 @reports_router.get("", summary="List reports")

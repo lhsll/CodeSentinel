@@ -1,4 +1,4 @@
-# Verification map / 验证索引 · 0.2.5 preview
+# Verification map / 验证索引 · 0.3.0 preview
 
 This page maps each area to its verification entry points. It is not a snapshot of a developer machine or a release sign-off. Run the checks against the **same revision**. Look up the corresponding [GitHub Actions run](https://github.com/lhsll/CodeSentinel/actions/workflows/ci.yml) and review the remaining [release criteria](RELEASE_CHECKLIST.md).
 
@@ -17,6 +17,14 @@ This page maps each area to its verification entry points. It is not a snapshot 
 | 8 | Console, mobile layout and offline states / 控制台、移动布局及离线状态 | `frontend/src/test`, [Playwright](../frontend/e2e/README.md) |
 | 9 | Coverage, failure handling and execution limits / 覆盖率、故障及执行边界 | `scripts/coverage_gate.py`, `tests/security`, `tests/unit/test_sandbox.py`, `scripts/oci_smoke.py` |
 | 10 | Distribution, installation and deployment / 构建、安装与部署 | `scripts/build_wheel.py`, `frontend/scripts/installed-smoke.mjs`, [deployment](DEPLOYMENT.md), [CI](../.github/workflows/ci.yml) |
+
+## 0.3.0 verified patch checks / 已验证补丁复验
+
+- `tests/unit/test_handoff.py` — compare exact UTF-8 bytes and reject incomplete evidence, mixed attempts, dropped tests, stale digests, output collisions and partial writes. `tests/unit/test_repair.py` checks rollback followed by a new invocation with the remaining budget.
+- `tests/integration/test_patch_delivery.py` — exercise staged, on-demand and retry paths, failure after a missing runner, old records, untested edits, manual changes, CLI/REST parity and `git apply --check` without applying.
+- `frontend/src/test/repairHandoff.test.tsx` and `frontend/e2e/patch.spec.ts` — paging, stale selections, legacy states and a local download fixture whose preview deliberately differs from its bytes.
+- `frontend/scripts/installed-smoke.mjs` — use an installed wheel, not mocked data. Compare the CLI export and browser download with each other and with the expected digests. Check that the original Git checkout is unchanged.
+- 从自动修复与按需修复各取样；比较 CLI、API、浏览器下载原始字节。未验证或回滚的尝试不得借用后续成功记录，旧记录不回填。完整补丁与安装验收输出不得上传。
 
 ## Snapshot checks / 报告对比复验
 

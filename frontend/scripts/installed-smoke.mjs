@@ -103,6 +103,30 @@ try {
   await page.goto(`${base}/repairs?id=${repair.id}`)
   await page.getByText(/Independent review: approve/i).waitFor()
   assert.equal(await page.getByRole('table',{name:'Test runs'}).locator('tbody tr').count(),2)
+  const recent = JSON.parse(run(cli, ['repairs','--task',key,'--json']))
+  assert.deepEqual(recent, await get(`repairs?task_id=${key}&brief=1&page_size=20`))
+  assert.equal(recent.total, 1)
+  assert.equal(recent.items[0].id, repair.id)
+  assert.ok(!('patches' in recent.items[0]) && !('tests' in recent.items[0]))
+  const { handoff } = await get('repairs/'+repair.id)
+  const body = Buffer.from(repair.patches[0].content)
+  const pin = createHash('sha256').update(body).digest('hex')
+  assert.deepEqual(handoff, {
+    available:true, reason:'ready', bytes:body.length, sha256:pin, source_sha256:fixed['cart.py'],
+    baseline:{passed:1,failed:1,errors:0,skipped:0}, regression:{passed:2,failed:0,errors:0,skipped:0},
+  })
+  const output = join(dir, 'cart.patch')
+  assert.deepEqual(JSON.parse(run(cli, ['patch','--repair',repair.id,'--sha256',pin,'-o',output,'--json'])), handoff)
+  assert.deepEqual(readFileSync(output), body)
+  const handoffLink = page.getByRole('link',{name:'Download verified patch'})
+  await handoffLink.waitFor()
+  assert.equal(await handoffLink.getAttribute('href'),`/api/v1/repairs/${repair.id}/patch?sha256=${pin}`)
+  const pendingPatch = page.waitForEvent('download')
+  await handoffLink.click()
+  const patchFile = await pendingPatch
+  assert.equal(patchFile.suggestedFilename(), 'codesentinel.patch')
+  assert.deepEqual(readFileSync(await patchFile.path()), readFileSync(output))
+  git(['apply','--check',output])
   await shot('repair')
   await page.goto(`${base}/findings?focus=${item.id}`)
   await page.getByText('Root cause',{exact:true}).first().waitFor()
@@ -190,9 +214,8 @@ try {
   const result={version:health.version,chrome:browser.version(),backend:'installed wheel',sample:'examples/cart (trusted, synthetic)',
     task:key,static_only:true,stage_records:task.workflow.stages.length,websocket_event_ids:frames.size,
     rule:item.rule_id,status:item.status,tests:repair.tests.map(({kind,passed,failed,exit_code})=>({kind,passed,failed,exit_code})),
-    checked:['8 pages', 'REST', 'WS', 'CLI status', 'JSON download', 'mobile snapshot comparison', 'counts-only download', 'Markdown diff', 'Git HEAD + clean status + file hashes', 'worktree cleanup', 'settings save + reload', 'local doctor', 'protected policy fields']}
+    checked:['8 pages', 'REST', 'WS', 'CLI status', 'brief repair history', 'CLI/browser patch bytes + git apply --check', 'JSON download', 'mobile snapshot comparison', 'counts-only download', 'Markdown diff', 'Git HEAD + clean status + file hashes', 'worktree cleanup', 'settings save + reload', 'local doctor', 'protected policy fields']}
   writeFileSync(join(dir,'smoke.json'),JSON.stringify(result,null,2)+'\n')
-  writeFileSync(join(dir,'cart.patch'),repair.patches[0].content)
   writeFileSync(join(dir,'cart-report.md'),report.markdown)
   const { version, backend, sample: fixture, static_only, stage_records, rule, status, tests, checked } = result
   console.log(JSON.stringify({ version, backend, sample: fixture, static_only, stage_records,

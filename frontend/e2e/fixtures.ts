@@ -11,7 +11,7 @@ export const FIXTURE_LABEL = 'FIXTURE DATA — static local samples intercepted 
 
 export const health = {
   status: 'ok',
-  version: '0.2.5-fixture',
+  version: '0.3.0-fixture',
   database: 'ok',
   providers_available: ['fixture-provider'],
   time: '2026-01-01T00:00:00Z',
@@ -278,7 +278,7 @@ export const config = {
 
 export const doctor = {
   status: 'ok',
-  version: '0.2.5-fixture',
+  version: '0.3.0-fixture',
   platform: 'linux-fixture',
   checks: [
     { name: 'database', status: 'ok', detail: 'fixture database reachable' },

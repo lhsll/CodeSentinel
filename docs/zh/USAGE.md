@@ -1,6 +1,6 @@
 # 使用说明
 
-适用于 CodeSentinel `0.2.5`。本文覆盖安装、配置、CLI、独立 worker、REST/Web 控制台、模型提供商、PostgreSQL、测试执行限制与排障。验收步骤和待验证项目见 [发布检查单](../RELEASE_CHECKLIST.md)。容器部署见 [部署说明](../DEPLOYMENT.md)。
+适用于 CodeSentinel `0.3.0` Preview。本文覆盖安装、配置、CLI、独立 worker、REST/Web 控制台、模型提供商、PostgreSQL、测试执行限制与排障。验收步骤和待验证项目见 [发布检查单](../RELEASE_CHECKLIST.md)。容器部署见 [部署说明](../DEPLOYMENT.md)。
 
 ## 目的与适用场景
 
@@ -35,7 +35,7 @@ uv run codesentinel --version
 - `uv sync --locked` 按 `uv.lock` 解析依赖；不加 extra 也能运行核心 CLI/API。`dev` 安装 pytest、pytest-asyncio、pytest-cov、ruff、mypy、types-PyYAML；`treesitter` 安装 `tree-sitter` 与 python/javascript/typescript/go/java/rust 语法包；`postgres` 安装 `psycopg[binary]`。
 - 从源码运行 Web 控制台前必须构建前端（`npm run build` 执行 `tsc -b && vite build`，产物在 `frontend/dist`）。HTTP API 和 CLI 不依赖前端文件。
 - 源码树中 `serve` 会自动寻找 `frontend/dist`，通常不需要设置 `CODESENTINEL_FRONTEND_DIR`；显式设置该变量可以覆盖查找结果。
-- `python -m codesentinel` 与 `python -m codesentinel.worker` 都是可用入口；`uv run codesentinel --version` 输出 `codesentinel 0.2.5`。
+- `python -m codesentinel` 与 `python -m codesentinel.worker` 都是可用入口；`uv run codesentinel --version` 输出 `codesentinel 0.3.0`。
 
 ### 构建并安装 wheel（前端已内嵌）
 
@@ -46,8 +46,8 @@ cd /path/to/CodeSentinel
 cd frontend && npm ci && npm run build && cd ..
 python3 scripts/build_wheel.py --output dist
 # 在目标虚拟环境中安装：
-uv pip install dist/codesentinel-0.2.5-py3-none-any.whl
-# 或 python3 -m pip install dist/codesentinel-0.2.5-py3-none-any.whl
+uv pip install dist/codesentinel-0.3.0-py3-none-any.whl
+# 或 python3 -m pip install dist/codesentinel-0.3.0-py3-none-any.whl
 codesentinel --version
 ```
 
@@ -55,15 +55,15 @@ codesentinel --version
 - 脚本会把前端资源复制到临时源码树的 `src/codesentinel/web/`，校验 HTML 引用的资源确实已打包，并断言 wheel 中包含 `codesentinel/web/*` 与 Alembic 迁移版本 `0001`，不包含 `node_modules`、`__pycache__`。成功后把 wheel 复制到 `--output` 目录（默认 `dist/`），并打印 SHA-256 与文件名。
 - 安装后的 `serve` 会从包内 `codesentinel/web` 找到前端；`CODESENTINEL_FRONTEND_DIR` 仍可覆盖。若没有前端目录，服务只提供 API。
 
-## 从 0.2.0 升级
+## 从 0.2.5 升级
 
-`0.2.5` 为补丁预览版，相对 `0.2.0` 没有数据库迁移、表结构或依赖变更。
+`0.3.0` 为预览版，相对 `0.2.5` 没有数据库迁移、表结构或依赖变更。
 
 1. 停止 API（`codesentinel serve`）和独立 worker（`python -m codesentinel.worker`）。
 2. 备份数据目录（默认 `~/.local/share/codesentinel`），包括 `codesentinel.db` 与 `reports/`。
-3. 将 CLI、API 与 worker 一起更新到 `0.2.5`。
+3. 将 CLI、API 与 worker 一起更新到 `0.3.0`。
 
-`0.1.0` 与 `0.2.0` 写入的报告和已保存快照保持原样，无需重新审计即可读取与比较，旧快照不会被改写；与不同工具版本比较时会附加版本警告。由于测试文件、清单依赖与测试摘要归类已修正，新扫描和审计的发现数或测试计数可能不同；需要更新计数时再重跑审计。离线测试镜像仍为 `localhost/codesentinel-test:0.1.0`。
+`0.1.0`、`0.2.0` 与 `0.2.5` 写入的报告和已保存快照保持原样，无需重新审计即可读取与比较，旧快照不会被改写；与不同工具版本比较时会附加版本警告。升级不会回填或改写已有的修复记录：`0.3.0` 之前生成的补丁没有收据，不能交接下载；需要可导出的验证补丁时，请在本版本重新运行审计与修复（见「查看修复历史并导出已验证补丁」）。离线测试镜像仍为 `localhost/codesentinel-test:0.1.0`。
 
 ## 最小可运行示例
 
@@ -101,6 +101,8 @@ uv run codesentinel report --task <task_id> --output codesentinel-report.md
 | `codesentinel scan [PATH] [--no-architecture]` | 只读检测语言、框架、清单、测试与架构 | 不修改项目、不注册项目；`--no-architecture` 跳过导入图与调用点索引 |
 | `codesentinel audit [PATH] [--project-id ID] [--fix] [--max-ai-files N]` | 同步执行审计（是否进入修复阶段取决于模式和策略） | `--fix` 等价于 `mode=audit_fix`，只有该模式且 `repair.enabled=true` 时才规划修复；PATH 和 `--project-id` 至少给一个；结束时状态不是 `completed` 则退出码 1 |
 | `codesentinel fix --task ID [--auto / --finding FID] [--max N]` | 修复已确认的发现 | 两者都不给为干跑；`--finding` 修单个；`--auto` 先完成/恢复任务，再批量修复 `confirmed` 且严重度不低于 `repair.min_severity`（即严重度编号不高于阈值）的发现；`--max` 范围 0–100 |
+| `codesentinel repairs --task ID [--page N] [--page-size N] [--json]` | 列出某任务的修复尝试 | 轻量分页：按开始时间倒序，只含状态、序号、策略与发现摘要，不含 diff、测试日志、评审或 worktree 路径；`--task` 必填；`--page` ≥ 1（默认 1），`--page-size` 1–200（默认 20）；任务不存在时返回空页而不报错 |
+| `codesentinel patch --repair REPAIR_ID [--output FILE] [--sha256 HEX] [--json]` | 检查已存验证证据，必要时导出验证补丁 | `--repair` 只接受修复尝试 ID；不加 `-o` 只检查并打印元数据，不写文件也不输出 diff；加 `-o` 才写入新文件（见「查看修复历史并导出已验证补丁」）；`--sha256` 要求精确匹配；`--json` 只输出元数据 |
 | `codesentinel test --task ID` | 运行项目画像里检测到的测试命令 | 在隔离副本中执行；状态 `passed` 或 `no_tests` 退出 0，其余退出 1（`--json` 模式同样退出 1） |
 | `codesentinel report --task ID [-f markdown / md / json / summary] [-o FILE]` | 生成或导出报告，或导出仅计数摘要 | `-f summary` 输出固定计数；`summary` 配 `-o` 只允许新建文件；`-f` 拼错直接拒绝；`--json` 语义见下文 |
 | `codesentinel compare --task ID --baseline ID [--kind all / added / changed / removed / unchanged] [--page N] [--page-size N] [--fail-on-new SEV] [--json]` | 比较同一项目两份已完结的已保存快照 | 两边都是任务 ID；只读已保存报告，不重扫；`--fail-on-new` 可退出 3；见下文「比较已保存的报告快照」 |
@@ -111,7 +113,7 @@ uv run codesentinel report --task <task_id> --output codesentinel-report.md
 | `codesentinel serve [--host H] [--port P]` | 启动 REST API 与 Web 控制台 | 只允许回环地址，默认 `127.0.0.1:8765` |
 | `codesentinel version` | 打印版本 | 也可用 `codesentinel --version`；`version` 不接受 `--json` |
 
-退出码：成功为 `0`；领域错误或结果不满足成功条件为 `1`（消息写到 stderr，前缀 `error: `）；存在达到或超过阈值的新增观察时只有 `compare --fail-on-new` 退出 `3`；命令行用法错误由 Typer 以非 0（通常为 2）退出。CLI 没有入队选项，`audit` 总是在当前进程同步执行；需要队列时使用 REST 加独立 worker（见下文）。
+退出码：成功为 `0`；领域错误或结果不满足成功条件为 `1`（消息写到 stderr，前缀 `error: `）；存在达到或超过阈值的新增观察时只有 `compare --fail-on-new` 退出 `3`；命令行用法错误由 Typer 以非 0（通常为 2）退出。`repairs` 与 `patch` 在 `--json` 下出错时例外：向 stdout 打印一行 `{"error": {...}}` 并退出 1，不是 stderr 的 `error: ` 文本。CLI 没有入队选项，`audit` 总是在当前进程同步执行；需要队列时使用 REST 加独立 worker（见下文）。
 
 `report` 的精确语义：
 
@@ -126,7 +128,7 @@ uv run codesentinel report --task <task_id> --output codesentinel-report.md
 ### JSON 输出
 
 - `--json` 作用于正常响应。`test` 的非通过状态会先输出 JSON 再以 1 退出，`compare --fail-on-new` 触发阈值时也会先输出比较结果再以 3 退出。领域错误时 stderr 打印 `error: <message>`，退出码 1，**不是 JSON**；有 `details` 时再跟一行截断到 500 字符的 JSON。脚本请以退出码为准。
-- 多数命令的 JSON 由 rich 的 `print_json` 输出；`report` 的 JSON 输出、`compare --json` 与 `report -f summary` 通过 `print`/`typer.echo` 直接写纯文本（`compare --json` 会转义非 ASCII 字符）。直接看终端可能带颜色与缩进，重定向或管道时是纯文本，`json.loads` 可解析。
+- 多数命令的 JSON 由 rich 的 `print_json` 输出；`report` 的 JSON 输出、`compare --json` 与 `report -f summary` 通过 `print`/`typer.echo` 直接写纯文本（`compare --json` 会转义非 ASCII 字符）。直接看终端可能带颜色与缩进，重定向或管道时是纯文本，`json.loads` 可解析。`repairs` 与 `patch` 由 `typer.echo` 直接输出；二者在 `--json`（含写在根命令前的全局 `--json`）下出错时，stdout 是一行 `{"error": {"code", "message", "details"}}`，退出码仍为 1；人类可读模式下错误行写 stderr。
 
 | 命令 | JSON 形状 |
 | --- | --- |
@@ -140,6 +142,8 @@ uv run codesentinel report --task <task_id> --output codesentinel-report.md
 | `report ... --output FILE --json` | `{"report_id", "output", "format"}`（`-f summary` 不使用此元数据） |
 | `report --task ID -f summary [--json]` | 仅计数摘要对象（固定键，见下文）；带 `-o` 且带 `--json` 时 stdout 仍是该对象 |
 | `compare --task ID --baseline ID --json` | `{"report_id", "baseline_id", "counts", "added_by_severity", "warnings", "items", "total", "page", "page_size", "pages"}` |
+| `repairs --task ID --json` | 分页对象 `{items, total, page, page_size, pages}`；每项只含 `id`、`task_id`、`finding_id`、`attempt_no`、`status`、`strategy`、`started_at`、`finished_at`、`finding`（`id`、`rule_id`、`title`）；不含补丁、diff、测试日志、评审或 worktree 路径；`total` 为 0 时 `pages` 为 0 |
+| `patch --repair ID --json` | 元数据 `{available, reason, sha256, source_sha256, bytes, baseline, regression}`，永远不含 diff 内容；不可用时 `available` 为 `false`、`sha256`/`source_sha256` 为 `null`、`bytes` 为 `0`、`baseline`/`regression` 为 `null` |
 | `config --json` | 与 `GET /api/v1/config` 相同的公开配置（密钥被掩码，含 `runtime_overrides`） |
 | `config get KEY --json` | `{"<key>": <value>}`；不加 `--json` 且值是标量时只打印值（例如 `3`），是对象或列表时打印 JSON |
 | `config set KEY VALUE --json` | `{"key", "value"}`；不加 `--json` 时打印 `key = value` |
@@ -186,6 +190,45 @@ uv run codesentinel compare --baseline <baseline_task_id> --task <target_task_id
 | `analyzers_run`、`analyzers_skipped` | 分析器清单中 `ran` 为真或为假的条目数 |
 
 该对象由计数按固定键和枚举名新建，不含代码、文件路径、发现 ID、标题、任务 ID 或报告 ID。它要求已存在且已完结的报告快照，绝不按需生成缺失报告。`evidence_matched` 是证据标记，不是修复验证；计数也不是质量合格证明。`-o`（只允许新文件）与 `--json` 的 stdout 规则见上文的 `report` 语义，下载文件名见下方 REST 表格。
+
+### 查看修复历史并导出已验证补丁
+
+`codesentinel repairs --task ID` 分页列出一个任务的修复尝试，`codesentinel patch --repair REPAIR_ID` 检查已存验证证据，只有给出 `-o` 时才写出补丁文件。两者只读本地数据库里已有的记录：不重扫项目、不运行测试、不调用模型，也不修改项目文件。导出的补丁是审计当时保存的私有快照，不是按当前状态重新生成的 diff。
+
+```bash
+# 轻量列表：按开始时间倒序，不带 diff 与测试日志
+uv run codesentinel repairs --task <task_id>
+
+# 只检查：打印可用性、来源指纹、补丁摘要、字节数与前后测试计数
+uv run codesentinel patch --repair <repair_id>
+
+# 受控导出：先核对摘要，再写入新文件（目标目录需已存在且在项目之外）
+install -d -m 700 ~/codesentinel-handoff
+uv run codesentinel patch --repair <repair_id> \
+  --sha256 <handoff.sha256> -o ~/codesentinel-handoff/codesentinel.patch
+```
+
+- `repairs --task` 的 `--task` 必填（`--help` 中标为 required），`--page` 从 1 开始（默认 1），`--page-size` 1–200（默认 20）。人类可读输出打印总数与页码，每行是尝试 ID、状态、`#attempt_no` 与规则 ID；`page < pages` 时提示下一页，有条目时提示 `Inspect: codesentinel patch --repair REPAIR_ID`。任务 ID 不存在时得到 `0 repair attempt(s) · page 1` 并退出 0——列表不校验任务是否存在。REST 的 `brief=1` 是同一轻量视图（见下方 REST 表）。
+- `patch --repair` 不加 `-o` 只检查：人类可读模式打印 `Verified patch · N bytes (private snapshot, not merged)`、`Source SHA-256` 与 `Patch SHA-256`、`baseline`/`regression` 计数，并提示先比对来源摘要、审阅 diff；不可用时打印 `Unavailable: <reason>` 并退出 0（若同时给了 `--sha256`，不可用按错误退出 1，不再打印 `Unavailable:`）。`--json` 只输出元数据，永远不包含 diff 内容。`--repair` 只接受修复尝试 ID，不接受发现 ID 或任务 ID。
+
+**可交接（可下载）的条件。** 服务端在每次读取详情和每次下载时，都按当前规则重新核对数据库里的原始记录；不看当前工作区，也不看脱敏后的序列化结果。以下条件全部满足，详情里的 `handoff` 才是 `available: true` 且 `reason: "ready"`：
+
+- 修复尝试 `status` 为 `succeeded`、已设置结束时间且没有错误，并对应同一项目、状态为 `completed` 的审计，项目登记的根路径是绝对路径；
+- 发现状态为 `verified`、证据匹配标记 `verified` 为真、`model_proposed` 为假；
+- 独立评审 `verdict` 为 `approve`、`reasons` 为空，且所有检查项（`diff_non_empty`、`scope_limited`、`size_within_limit`、`no_test_modification`、`tests_not_weakened`、`no_dangerous_patterns`、`change_is_real`、`syntax_valid`、`tests_not_failing` 等）都为真；
+- 恰好一条已应用的 `unified_diff` 补丁，只覆盖发现所在的那一个文件，且仍满足当前补丁策略：可修路径、无脱敏标记、无 `\r`、以换行结尾、不超过 256000 字符的单文件 diff（导出大小另按 UTF-8 字节计算）、改动行数不超过当前 `repair.max_patch_lines`，并与记录的增删行数一致；
+- 补丁带有在隔离副本中应用后写入的收据（`version` 为 1，含 `repair_id`、`source_sha256`、`sha256`），用已存 diff 与发现保存的 `source_sha256` 重算的结果和存储值完全一致；
+- 有同一命令的基线（`baseline`）与回归（`regression`）两条测试记录，计数与保存的测试摘要逐项一致；基线状态为 `passed` 或 `failed`（不能是 `no_tests`），回归状态为 `passed`、`exit_code` 为 0 且 `ok: true`，`compare_tests` 判定通过。
+
+因此没有测试（`no_tests`）或只到 `fixed` 的修复不能交接；旧记录没有收据，也不会被回填，始终不可用，需要在本版本重新审计并修复。之后调低 `repair.max_patch_lines`，也会让原本可用的补丁在下一次检查时不再满足当前策略。
+
+**受控导出。** 给出 `-o FILE` 时才写文件，写入的字节与摘要校验通过的存储快照完全一致：
+
+- 目标必须是新文件，父目录必须已存在；父目录解析后（含符号链接别名）不得位于来源项目内，否则报 `error: Save outside the source project.`；文件名为空或 `..` 报 `error: Choose a new file outside the source project.`。
+- 目标已存在（包括指向它的符号链接）时报 `error: Output exists. Choose a new file.`，不覆盖、不跟随符号链接。写入时先在同一目录创建 `.patch-*` 临时文件并 `fsync`，再硬链接到目标名；失败不留半成品，也不退回跨文件系统复制，报 `error: Cannot save patch. Check the destination and hard-link support.`。成功写出的文件权限为仅属主可读写（`0600`）。
+- `--sha256` 要求 64 位小写十六进制；格式不对报 `error: Expected a lowercase SHA-256 digest.`，与记录的补丁摘要不符报 `error: Patch digest mismatch. Inspect the repair again.`，两种情况都不写文件。只给 `--sha256` 而不给 `-o` 时仅重新核对摘要，不写文件。API 的 `sha256` 查询参数不符合 `^[0-9a-f]{64}$` 时由查询校验返回 422 `validation_error`。
+
+**人工核对，不自动比对、不合并。** 补丁里是源代码 diff，导出文件、原始 diff 预览与报告一样都属于私密数据，请放在只有自己能读的目录。工具不会把补丁与当前文件比较：审计之后源文件如果改过，它既不检测也不提示，只有 `source_sha256` 可供你自己比对指纹；导出的补丁请在隔离副本（临时目录或一次性 worktree）里人工核对后再决定是否使用。下载与导出只是复制字节，不应用、不合并、不提交，原项目文件保持不动；`verified` 只表示隔离副本中的测试与独立评审结果，不是合并证明。收据是给本地可信数据库用的完整性核对，不是数字签名：它能发现记录之间的不一致，不能证明补丁正确，能改写数据库的人也能改写收据。
 
 ### 配置文件与环境变量
 
@@ -368,6 +411,8 @@ uv run codesentinel serve
 
 在 `/reports` 页面，History 由服务端分页（每页 20 条）。先选中目标报告（在 History 中点击、用 `?id=` 链接或 `?task=` 深链接），再在同一项目的另一份已完结报告上点 `Pin baseline`；只有合格报告才显示该按钮。选择类别（`All`、`Added`、`Changed`、`Removed`、`Unchanged`）后点 `Compare` 才加载结果；此后切换类别或翻页会直接向服务端刷新。已选报告与已固定的基线在 History 翻页时保持；基线若不再合格会给出提示并禁用比较，直到改选其它基线或清除基线。计数始终是总体；条目每页 20 条。移除条目会标注为「该位置不再观察到」，而不是已修复。已完结报告才显示 `Download counts only`，下载文件名为 `codesentinel-summary.json`（`format=summary`）；完整报告与比较详情都属于私密数据。
 
+在 `/repairs` 页面，左侧尝试列表以 `brief=1` 每页 20 条向服务端分页；`?task=<task_id>` 只显示该任务的尝试（带任务筛选条与 `Clear filter`），`?id=<repair_id>` 选中详情，二者可以同时使用。若修复不属于所选任务，则隐藏详情，需重选记录或清除筛选。列表自动刷新；点击 `Refresh evidence` 可重新读取详情，重读失败时隐藏旧下载链接，点 `Retry` 重试。详情里的 `Verified patch handoff` 面板显示补丁 SHA-256、原始来源指纹、精确字节数，以及修复前（Before (baseline)）与修复后（After (regression)）的 `Passed`/`Failed`/`Errors`/`Skipped` 计数；只有 `available: true`、`reason: "ready"`、两个指纹与字节数格式正确、测试计数齐全，且 `handoff` 所属修复尝试与当前选中的 `?id=` 一致时，才显示 `Download verified patch` 链接（原生下载，文件名 `codesentinel.patch`，指向 `/api/v1/repairs/{id}/patch?sha256=…`），点按之前不会请求补丁字节。不可用时显示 `Verified patch unavailable` 与服务端给出的原因；元数据不完整或 ID 不匹配时显示 `Verified patch blocked` 并禁用下载。若响应里没有 `handoff` 字段（例如连接旧版服务），面板提示该旧记录没有交接元数据，并保留下方原始补丁预览、测试记录与评审检查项。
+
 本地前端开发（热更新）：`cd frontend && npm run dev`，Vite 监听 5173，把 `/api`（含 WebSocket）代理到 `VITE_API_TARGET`，默认 `http://127.0.0.1:8765`。
 
 控制台轮询为单飞：慢响应不会与下一次轮询重叠，请求进行中收到的显式刷新会在该请求结束后立即执行。上一次选择迟到的响应或错误会被丢弃，旧发现的操作提示和忙碌状态不会显示到新选中的发现上。持久事件使用 `created_at`，实时流帧可能带 `ts`；时间缺失或非法时显示为 `—`。
@@ -406,8 +451,9 @@ REST 端点（基路径 `/api/v1`）：
 | `PATCH /findings/{finding_id}/status` | 体 `{"status", "reason"?}`；非法状态迁移返回 422 `validation_error`；不能直接设为 `fixed`/`verified`/`fix_planned`（需真实修复证据） |
 | `POST /findings/{finding_id}/suppress` | 体 `{"reason"?}`，默认 `suppressed by user` |
 | `POST /findings/{finding_id}/repair` | 按需修复单个已确认发现，返回 `{"finding", "outcome"}`；要求任务已完成、发现为静态确认（非 `model_proposed`）且路径可修 |
-| `GET /repairs?task_id=&finding_id=&page=&page_size=` | 修复尝试分页 |
-| `GET /repairs/{repair_id}` | 修复尝试详情，含补丁、测试、评审、关联发现 |
+| `GET /repairs?task_id=&finding_id=&page=&page_size=&brief=` | 修复尝试分页（`page_size` 默认 50，最大 200）；`brief=1` 返回轻量视图：按开始时间倒序，条目只含 `id`、`task_id`、`finding_id`、`attempt_no`、`status`、`strategy`、`started_at`、`finished_at` 与 `finding{id, rule_id, title}`，不含补丁、测试、评审与 worktree 路径；不带 `brief` 时按开始时间升序并包含补丁与测试 |
+| `GET /repairs/{repair_id}` | 修复尝试详情，含补丁、测试、评审、关联发现与 `handoff` 元数据（`available`、`reason`、`sha256`、`source_sha256`、`bytes`、`baseline`、`regression`）；`handoff` 每次请求时由已存记录重算，旧记录通常为 `available: false` 并带原因 |
+| `GET /repairs/{repair_id}/patch?sha256=` | 下载已验证补丁的原始字节；每次请求重新核对已存证据，从不应用补丁；成功返回 200、`Content-Type: text/x-diff`、`Content-Disposition: attachment; filename="codesentinel.patch"`；`sha256` 可选，格式须为 `^[0-9a-f]{64}$`；修复尝试不存在报 404 `not_found`，不可交接或摘要不符报 409 `conflict`，参数格式错误报 422 `validation_error` |
 | `GET /reports?page=&page_size=` | 报告列表，不含 `content`；条目含 `project_id`、`task_status`、`project_name` 与 `summary` |
 | `GET /reports/by-task/{task_id}` | 按任务取报告（缺失时按需构建） |
 | `GET /reports/{report_id}` | 报告详情（含 Markdown 与内容） |
@@ -487,6 +533,7 @@ CODESENTINEL_TRUSTED_FIXTURES=1 uv run codesentinel test --task <task_id>
 ```
 
 - 报告在 `final_reporting` 阶段写入 `reports/<task_id>.json|.md`，也可用 `codesentinel report --task ID -o FILE` 或 API `GET /api/v1/reports/{report_id}/export` 导出；任务状态为 `completed`/`failed`/`paused` 且还没生成报告时，`report` 与 `GET /audits/{id}/report` 会按需构建。`-f summary`、比较以及 `summary` 导出绝不按需构建报告。这些操作不更新已保存的报告，但应用启动时仍会按需初始化目录和迁移数据库。`report -f summary -o FILE` 要求指定新文件。
+- 导出的验证补丁写在 `-o` 指定的新文件或浏览器下载目录，不写入 `data_dir/exports/`（该目录仍是预留）；它可能包含源代码，按私密数据处理。
 - 沙箱审计记录字段：`ts`、`task_id`、`command`、`cwd`、`exit_code`、`timed_out`、`killed_reason`、`duration_ms`、`network_isolation`、`changed_files`（`added`/`modified`/`deleted`）。
 - 日志只写 stderr（不落文件）：`--verbose` 为 DEBUG，`log_level` 控制级别，`log_json: true` 或 `CODESENTINEL_LOG_JSON=true` 输出 JSON 行；所有日志、事件与报告都经过脱敏格式化器，但脱敏只是兜底。
 - 被审计的原项目不会被修改：补丁只应用到 `workspaces/` 里的 worktree 或影子副本，评审拒绝或测试失败即回滚并清理。
@@ -521,6 +568,11 @@ CODESENTINEL_TRUSTED_FIXTURES=1 uv run codesentinel test --task <task_id>
 | `error: architecture findings are advisory and not auto-repaired` | `CS-A…` 架构建议不参与自动修复 |
 | `error: automatic repair is disabled in configuration` | `repair.enabled` 为 `false` |
 | `error: no deterministic strategy for this rule and no model provider is available` | 该规则没有确定性修复策略，且没有可用模型提供商 |
+| `error: Repair attempt not found.`（`patch --repair`）/ 404 `not_found` | 修复尝试 ID 不存在，或 CLI/API 用了不同的 `data_dir`；`--repair` 不接受发现 ID 或任务 ID |
+| `error: Patch digest mismatch. Inspect the repair again.` / 409 `conflict` | `--sha256` 或 `sha256=` 与已存补丁摘要不符；重新查看详情里的 `handoff.sha256`（CLI 显示为 `Patch SHA-256`）后再导出 |
+| `error: Expected a lowercase SHA-256 digest.`（CLI）/ 422 `validation_error`（API） | `--sha256` 不是 64 位小写十六进制；API 的 `sha256` 查询参数不符合 `^[0-9a-f]{64}$` |
+| `error: Save outside the source project.` / `error: Choose a new file outside the source project.` / `error: Output exists. Choose a new file.` / `error: Cannot save patch. Check the destination and hard-link support.`（/ 409 `conflict`） | `-o` 目标必须在来源项目之外、父目录已存在且是新文件；目标已存在（含符号链接）、目录不存在、磁盘满或文件系统不支持硬链接都会拒绝，且不覆盖既有文件 |
+| `patch --repair` 输出 `Unavailable: …`、详情 `handoff.available: false`、下载 409 | 记录不满足交接条件。常见原因：`Only a successful, finished repair can be exported.`（尝试未成功或未结束）、`This repair needs a matching completed audit.`（任务未完成或项目路径缺失）、`A fix without verified regression evidence cannot be exported.`（发现不是 `verified`，例如只到 `fixed`）、`Independent approval and all review checks are required.`（评审未通过或有失败项）、`Exactly one applied patch is required.` / `The patch does not match this repair.`（补丁数量或归属不符）、`No patch receipt. Run a new audit and repair with this version.`（旧记录无收据，不回填）、`Patch bytes or source fingerprint do not match the stored receipt.` / `Patch content or scope does not meet the current policy.`（摘要、来源指纹或当前补丁策略不符）、`Matching baseline and passing regression runs are required.`（缺少同命令的基线与回归测试，例如项目没有测试）。需要在本版本重新审计并修复 |
 | `error: max must be between 0 and 100` / `finding belongs to a different task` | `fix --max` 越界，或 `--finding` 不属于 `--task` |
 | `error: execution policy is not runtime-editable` / `config key must look like '<section>.<field>'` / `section '<x>' is not runtime-configurable` / `unknown setting '<key>'` / `invalid value for <key>: N validation error(s)` | `config set` 只接受 `audit`、`repair`、`sandbox`、`workflow` 的字段，且执行策略字段被锁定；检查键名与值范围 |
 | `error: unknown config key: <key>` | `config get` 的键在公开配置里不存在（例如拼写错误）；查找只按字典键逐层走，不能索引列表元素 |

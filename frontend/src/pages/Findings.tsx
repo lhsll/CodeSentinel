@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import type { Finding } from '../api/types'
 import { Badge, Card, CodeBlock, DiffView, EmptyState, ErrorState, KeyValue, LoadingState, SeverityBadge, StatusBadge, TableRegion } from '../components/ui'
@@ -260,6 +260,7 @@ export function FindingsPage() {
                         <div className="flex flex-wrap items-center gap-2 text-xs">
                           <span className="font-mono">#{r.attempt_no}</span>
                           <StatusBadge status={r.status} />
+                          <Link className="link" to={`/repairs?task=${encodeURIComponent(finding.task_id)}&id=${encodeURIComponent(r.id)}`}>Review patch</Link>
                           <span className="text-slate-500">{r.strategy}</span>
                           {r.error && <span className="text-rose-300">{r.error}</span>}
                         </div>

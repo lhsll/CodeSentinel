@@ -156,6 +156,27 @@ export interface TestInfo {
   created_at: string
 }
 
+export interface RepairTestCounts {
+  passed: number
+  failed: number
+  errors: number
+  skipped: number
+}
+
+export interface RepairHandoff {
+  available: boolean
+  reason: string
+  sha256: string | null
+  source_sha256: string | null
+  bytes: number
+  baseline: RepairTestCounts | null
+  regression: RepairTestCounts | null
+}
+
+export type RepairBrief = Pick<RepairAttempt,
+  'id' | 'finding_id' | 'task_id' | 'attempt_no' | 'status' | 'strategy' | 'started_at' | 'finished_at'
+> & { finding: { id: string; title: string; rule_id: string } | null }
+
 export interface RepairAttempt {
   id: string
   finding_id: string
@@ -172,6 +193,8 @@ export interface RepairAttempt {
   patches: PatchInfo[]
   tests: TestInfo[]
   finding?: { id: string; rule_id: string; title: string; severity: string; status: string; location: { path: string; line: number } }
+  /** Optional verified patch handoff metadata (0.3.0). Legacy records omit it. */
+  handoff?: RepairHandoff | null
 }
 
 export interface AgentExecution {

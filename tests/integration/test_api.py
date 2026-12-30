@@ -22,7 +22,7 @@ def test_system_endpoints(client):
     body = health.json()
     assert body["status"] == "ok"
     assert body["database"] == "ok"
-    assert body["version"] == "0.2.5"
+    assert body["version"] == "0.3.0"
     assert health.headers["X-Request-ID"]
 
     doctor = client.get("/api/v1/doctor").json()

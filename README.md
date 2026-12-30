@@ -1,6 +1,6 @@
 # CodeSentinel
 
-**Autonomous AI Code Auditor & Repair Engine** · `0.2.5` local preview · [中文快速上手](#中文快速上手) · [Release criteria](docs/RELEASE_CHECKLIST.md)
+**Autonomous AI Code Auditor & Repair Engine** · `0.3.0` local preview · [中文快速上手](#中文快速上手) · [Release criteria](docs/RELEASE_CHECKLIST.md)
 
 CodeSentinel turns an ordinary software defect into a reviewable change. It records the source evidence, proposed diff, before/after tests and review separately. A completed audit does **not** mean all findings were repaired. No merge, push or in-place fix is performed.
 
@@ -36,21 +36,33 @@ codesentinel report --task "$TASK_ID" -f json -o report.json
 # For interrupted tasks only: codesentinel resume "$TASK_ID"
 ```
 
-**Wheel with the web app:** after building `frontend/dist`, run `python scripts/build_wheel.py`. In a new virtual environment install the resulting file with `python -m pip install ./dist/codesentinel-0.2.5-py3-none-any.whl`. The bundled wheel needs neither Node nor a checkout at runtime. Installing directly from source without the Vite step is sufficient for CLI/API only. No public package registry release is implied.
+**Wheel with the web app:** after building `frontend/dist`, run `python scripts/build_wheel.py`. In a new virtual environment install the resulting file with `python -m pip install ./dist/codesentinel-0.3.0-py3-none-any.whl`. The bundled wheel needs neither Node nor a checkout at runtime. Installing directly from source without the Vite step is sufficient for CLI/API only. No public package registry release is implied.
 
-## What changed in 0.2.5 / 0.2.5 变更
+## Verified patches in 0.3.0 / 导出已验证的补丁
 
-`0.2.5` is a patch preview release: Web console polling and event timestamps, discovery and test-result parsing corrections, and bounded model JSON parsing. No database schema, dependency or test-image change, and no new live model call. See [Changelog](CHANGELOG.md) and the [verification map](docs/PROGRESS.md).
+After a repair, open **Audit Center → Repair history**. Select the attempt, compare the test counts and review its diff. **Download verified patch** appears only when the stored single-file change matches its receipt and has passing regression evidence and independent approval. A failed or untested edit stays visible for review but cannot be exported as verified.
 
-### Upgrading from 0.2.0 / 从 0.2.0 升级
+```sh
+codesentinel repairs --task "$TASK_ID" --json
+# Set REPAIR_ID to an attempt's id (not the finding id).
+codesentinel patch --repair "$REPAIR_ID" --json
+# Set PATCH_SHA to the returned sha256 when available is true.
+codesentinel patch --repair "$REPAIR_ID" --sha256 "$PATCH_SHA" -o "$HOME/cart.patch"
+```
 
-Stop the API (`codesentinel serve`) and worker (`python -m codesentinel.worker`), back up the data directory, then update the CLI, API and worker together. No migration or schema change is needed. Reports and snapshots saved by `0.1.0` or `0.2.0` stay as stored and remain readable and comparable; you do not need to re-audit to read older reports. Newer scans can report different counts because test-file matching, manifest dependencies and test summaries are classified more correctly. Full reports and comparisons stay private.
+Choose a new file in a private directory outside the project. The patch contains source code. `sha256` identifies the diff; compare `source_sha256` with the target file in a separate checkout before use. A receipt checks consistency in the local database, not authorship or the state of your current checkout. Downloading does not apply or merge the patch.
 
-升级前先停 API 和 worker 并备份数据目录，再一起更新 CLI、API 与 worker；无需迁移数据库。旧版报告与快照保持原样，可直接读取和比较，不必为读旧报告重新审计；新扫描的计数可能因测试文件、清单依赖和测试摘要归类修正而变化。
+从任务页打开 **Repair history**，选择一次修复，核对前后测试与差异。只有审查通过、回归通过、补丁与记录一致时才可下载。`sha256` 是补丁摘要，`source_sha256` 是审计时的源文件摘要。导出不会改写项目，也不会检查今天的源码是否已变化；请在独立副本核对后再决定是否采用。补丁含源码，请私密保存。
+
+### Upgrading from 0.2.5 / 从 0.2.5 升级
+
+Stop the API and worker, back up the data directory and update CLI, API and worker together. No schema or dependency change. Older reports and repair previews remain readable. Old attempts have no receipt; run a fresh audit and repair for a verified download. [Upgrade notes](docs/en/USAGE.md#upgrading-from-025) · [Verification map](docs/PROGRESS.md)
+
+先停 API 和 worker，备份数据目录，再一起更新 CLI、API 和 worker。无需改表或更换独立测试镜像。历史记录仍可查看，不补发验证凭据；需要导出旧问题的补丁时请重新审计和修复。详见[升级步骤](docs/zh/USAGE.md#从-025-升级)。
 
 ## Compare audits / 比较审计结果
 
-New in `0.2.0` (still available in `0.2.5`): run `audit` twice on the same registered project. Set `BASE_TASK` and `TASK_ID` to the two returned task IDs, in that order. The comparison uses the saved snapshots, not today's files.
+New in `0.2.0` (still available in `0.3.0`): run `audit` twice on the same registered project. Set `BASE_TASK` and `TASK_ID` to the two returned task IDs, in that order. The comparison uses the saved snapshots, not today's files.
 
 ```sh
 codesentinel compare --baseline "$BASE_TASK" --task "$TASK_ID"

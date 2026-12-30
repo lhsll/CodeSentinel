@@ -2,6 +2,26 @@
 
 Entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). CodeSentinel uses Semantic Versioning. A preview is not a production sign-off or a release to a package index.
 
+## 0.3.0 — Preview
+
+### Added
+
+- Browse repair attempts with `codesentinel repairs --task ID` or a task's **Repair history**. The `brief=1` API returns newest-first pages without diffs or test logs. The existing full list keeps its order and shape.
+- Inspect a saved attempt with `codesentinel patch --repair ID`. For a verified edit, the CLI, REST and Repair Center offer the same stored diff, patch and source SHA-256 values and before/after counts. CLI file creation requires a new destination outside the project. The browser pins the digest when downloading.
+- Recheck the stored receipt, patch scope, review and both test runs on each download. Old records, missing evidence, failed runs and untested fixes do not qualify. Treat patches as private source, not a signed release or an automatic merge.
+
+### Fixed
+
+- A new on-demand repair after rollback can retry a deterministic rule within the original attempt budget. An invocation without a model stops instead of consuming another empty attempt. Retrying a failed or unresolved finding records the return to `confirmed` before `fix_planned`; an existing plan is not recorded twice.
+
+### Upgrading
+
+No schema, dependency or offline runner change from `0.2.5`. Stop services, back up data and upgrade together. Older records are not rewritten. [Upgrade steps](docs/en/USAGE.md#upgrading-from-025).
+
+### 中文摘要
+
+新增分页修复历史、已验证补丁的查看与导出。CLI、API 和网页共用同一份补丁、源文件摘要与回归记录，不自动合并。旧记录和未验证的修复仍可查看，但不能作为已验证补丁下载。修复了回滚后手动重试会跳过已有规则、无模型时空耗次数的问题，累计上限不变。重试时，失败或未解决的问题先回到已确认状态，再进入修复计划；已在计划内的不重复记账。无需迁移或更新独立测试镜像，详见 [升级步骤](docs/zh/USAGE.md#从-025-升级)。
+
 ## 0.2.5 — Preview patch
 
 ### Fixed
@@ -14,11 +34,11 @@ Entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). CodeSen
 
 ### Changed
 
-- Upgrading from `0.2.0` requires no database migration, schema or dependency change. Stop the API and worker, back up the data directory, then update the CLI, API and worker together. Saved `0.1.0`/`0.2.0` snapshots remain readable and comparable as stored without re-auditing; newer scans can report different counts because classification was corrected. No new live model call is used for verification, and the offline test image `localhost/codesentinel-test:0.1.0` is unchanged. See [upgrade steps](docs/en/USAGE.md#upgrading-from-020).
+- Upgrading from `0.2.0` requires no database migration, schema or dependency change. Stop the API and worker, back up the data directory, then update the CLI, API and worker together. Saved `0.1.0`/`0.2.0` snapshots remain readable and comparable as stored without re-auditing; newer scans can report different counts because classification was corrected. No new live model call is used for verification, and the offline test image `localhost/codesentinel-test:0.1.0` is unchanged.
 
 ### 中文摘要
 
-修复控制台轮询重叠与慢请求、事件时间显示、旧发现操作提示串到新选择的问题；修正发现与测试归类：BOM、测试路径整段匹配、Go/Ruby/Java 测试约定、`go.mod` 只读 `require`、Poetry 版本约束、畸形清单保留有效字段并记 `parse_error`；unittest 的跳过、预期失败、非预期成功与缺失摘要不再冒充通过，Node 汇总保留跳过/todo/取消；模型 JSON 限制嵌套 64 层并安全降级。无表结构或依赖变更，未新增真实模型调用，测试镜像仍为 `0.1.0`。从 `0.2.0` 升级请停 API 与 worker、备份数据目录后一起更新；旧快照保持原样可直接读取，无需重新审计，新扫描计数可能因归类修正而变化。详见 [升级步骤](docs/zh/USAGE.md#从-020-升级)。
+修复控制台轮询重叠与慢请求、事件时间显示、旧发现操作提示串到新选择的问题；修正发现与测试归类：BOM、测试路径整段匹配、Go/Ruby/Java 测试约定、`go.mod` 只读 `require`、Poetry 版本约束、畸形清单保留有效字段并记 `parse_error`；unittest 的跳过、预期失败、非预期成功与缺失摘要不再冒充通过，Node 汇总保留跳过/todo/取消；模型 JSON 限制嵌套 64 层并安全降级。无表结构或依赖变更，未新增真实模型调用，测试镜像仍为 `0.1.0`。从 `0.2.0` 升级请停 API 与 worker、备份数据目录后一起更新；旧快照保持原样可直接读取，无需重新审计，新扫描计数可能因归类修正而变化。
 
 ## 0.2.0 — Preview
 

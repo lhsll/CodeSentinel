@@ -7,6 +7,10 @@
  * serves static `[FIXTURE]` sample responses and binds exclusively to 127.0.0.1 (never external).
  */
 import { createServer } from 'node:http'
+import { createHash } from 'node:crypto'
+
+const fixturePatch = '--- a/fixture.txt\n+++ b/fixture.txt\n@@ -1 +1 @@\n-FIXTURE old\n+FIXTURE new\n'
+const digest = createHash('sha256').update(fixturePatch).digest('hex')
 
 const HOST = '127.0.0.1'
 const PORT = Number(process.env.FIXTURE_SERVER_PORT ?? 8767)
@@ -17,9 +21,14 @@ const reportMarkdown = ['# FIXTURE Report (fixed local sample)', '', 'Static fix
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? '/', `http://${HOST}:${PORT}`)
   const base = { 'X-Fixture-Data': 'true', 'Cache-Control': 'no-store' }
+  if (url.pathname === '/api/v1/repairs/repair-fixture-1/patch' && url.search === `?sha256=${digest}`) {
+    res.writeHead(200, { ...base, 'Content-Type': 'text/x-diff', 'Content-Disposition': 'attachment; filename="codesentinel.patch"' })
+    res.end(fixturePatch)
+    return
+  }
   if (url.pathname === '/api/v1/health') {
     res.writeHead(200, { ...base, 'Content-Type': 'application/json' })
-    res.end(JSON.stringify({ status: 'ok', version: '0.2.5-fixture', database: 'ok', providers_available: ['fixture-provider'], time: '2026-01-01T00:00:00Z' }))
+    res.end(JSON.stringify({ status: 'ok', version: '0.3.0-fixture', database: 'ok', providers_available: ['fixture-provider'], time: '2026-01-01T00:00:00Z' }))
     return
   }
   const exportMatch = url.pathname.match(/^\/api\/v1\/reports\/([^/]+)\/export$/)

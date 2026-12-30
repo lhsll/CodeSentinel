@@ -12,6 +12,7 @@ import typer
 from codesentinel import __version__
 from codesentinel.cli import render
 from codesentinel.cli.context import CliContext
+from codesentinel.cli.patches import patch_command, repairs_command
 from codesentinel.core.enums import Severity
 from codesentinel.core.errors import CodeSentinelError
 from codesentinel.core.logging import configure_logging
@@ -24,6 +25,9 @@ app = typer.Typer(
     pretty_exceptions_enable=False,
     context_settings={"help_option_names": ["-h", "--help"]},
 )
+
+app.command("repairs")(repairs_command)
+app.command("patch")(patch_command)
 
 CONFIG_TEMPLATE = """# CodeSentinel configuration
 # Values here override built-in defaults; environment variables (CODESENTINEL_*) override this file.
